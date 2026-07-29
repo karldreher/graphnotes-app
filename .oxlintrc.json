@@ -13,5 +13,5 @@
 		"jsdoc/require-property": "error",
 		"jsdoc/require-property-description": "error"
 	},
-	"ignorePatterns": [".svelte-kit/**", "build/**", "src/app.d.ts"]
+	"ignorePatterns": [".svelte-kit/**", "build/**", "src/app.d.ts", "**/*.test.ts"]
 }

@@ -48,11 +48,23 @@ Non-null assertions (`!`), `undefined` used as a real return/state value, and `/
 
 Prefer an honest `T | undefined` type over a non-null assertion when a value is genuinely absent for part of a component's lifecycle (see `view` in `TemplateEditor.svelte`) — only reach for `!` when the surrounding code truly cannot express the invariant any other way, and always comment why.
 
+## Testing
+
+`npm run test` (`vitest run`) is the default verification step after a logic change — it runs in a plain Node environment (no jsdom, no browser, no Playwright) in well under a second, and should be run after touching anything in `src/lib/`.
+
+- **Pure logic** (`src/lib/templates/parser.ts`, `src/lib/templates/mentions.ts`, `src/lib/date.ts`, `src/lib/markdown.ts`) gets a `*.test.ts` next to the source file. This is where most coverage should live — it's cheap and catches the most.
+- **`localStorage`** is tested against a hand-rolled in-memory `Storage` stub in `src/test-setup.ts` (assigned to `globalThis.localStorage`), not jsdom/happy-dom — only two methods are ever used, so a real DOM implementation isn't worth the dependency.
+- **Rune-based stores** (`src/lib/state/*.svelte.ts`) are tested directly as plain classes in the same Node project — `$state`/`$derived` don't need a browser to run, only Vite's Svelte plugin to compile the file, which the existing `vite.config.ts` already provides. Because each store is an app-wide singleton, isolate every test with `vi.resetModules()` + a dynamic `import()` in `beforeEach` (see `src/lib/state/notes.test.ts` for the pattern) rather than relying on `beforeEach` alone to reset in-memory state.
+- **No component-rendering tests, no E2E, no Playwright, no browser automation of any kind.** This is a deliberate scope decision, not an oversight: `CanvasBoard.svelte`/`NoteNode.svelte`/`TemplateEditor.svelte` are thin wrappers around Svelte Flow and CodeMirror, and mocking those convincingly costs more than it protects. That integration surface has **no automated coverage** — verify it manually (dev server + a real browser) only when you actually touch that integration, not as a default step, and not for logic-only changes.
+- Test files are exempt from the TSDoc mandate below and from oxlint's jsdoc rules (`**/*.test.ts` is in `.oxlintrc.json`'s `ignorePatterns`) — test intent lives in `describe`/`it` names.
+
 ## Commands
 
 - `npm run dev` — start the dev server
 - `npm run build` — production build
 - `npm run check` — `svelte-check` (TypeScript + Svelte type checking)
+- `npm run test` — `vitest run`, the default check after any logic change
+- `npm run test:watch` — `vitest` in watch mode
 - `npm run lint` — `oxlint` + `prettier --check`
 - `npm run lint:fix` — `oxlint --fix` + `prettier --write`
 - `npm run format` — `prettier --write`
