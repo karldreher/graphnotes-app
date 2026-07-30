@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Handle, Position, type Node, type NodeProps } from '@xyflow/svelte';
+	import { Handle, Position, useSvelteFlow, type Node, type NodeProps } from '@xyflow/svelte';
 	import { noteStore } from '$lib/state/notes.svelte';
 	import { templateStore } from '$lib/state/templates.svelte';
 	import { parseTemplateDefinition } from '$lib/templates/parser';
@@ -20,6 +20,8 @@
 	const template = $derived(note ? templateStore.get(note.templateId) : undefined);
 	const fields = $derived(template ? parseTemplateDefinition(template.definition).fields : []);
 
+	const { deleteElements } = useSvelteFlow();
+
 	/**
 	 * Writes a single field's new value back into the note's data.
 	 * @param name - The {@link TemplateField.name} being edited.
@@ -29,6 +31,18 @@
 	function setField(name: string, value: FieldValue): void {
 		noteStore.updateData(data.noteId, { [name]: value });
 	}
+
+	/**
+	 * Deletes this note after a confirmation prompt, via Svelte Flow's
+	 * `deleteElements` so the canvas's existing delete handler removes it
+	 * from the note/link stores and the bound canvas state the same way
+	 * pressing Backspace/Delete on a selected note already does.
+	 * @returns Nothing.
+	 */
+	function handleDeleteClick(): void {
+		if (!confirm('Delete this note? This cannot be undone.')) return;
+		deleteElements({ nodes: [{ id: data.noteId }] });
+	}
 </script>
 
 {#if note && template}
@@ -36,18 +50,10 @@
 		<Handle type="target" position={Position.Left} class="!h-3 !w-3 !bg-slate-400" />
 		<Handle type="source" position={Position.Right} class="!h-3 !w-3 !bg-slate-400" />
 
-		<div class="mb-2 flex items-center justify-between gap-2">
+		<div class="mb-2">
 			<span class="text-[10px] font-semibold tracking-wide text-slate-400 uppercase"
 				>{template.name}</span
 			>
-			<button
-				onclick={() => (editing = !editing)}
-				class="nodrag rounded px-2 py-0.5 text-xs font-medium {editing
-					? 'bg-slate-900 text-white'
-					: 'bg-slate-100 text-slate-600 hover:bg-slate-200'}"
-			>
-				{editing ? 'Done' : 'Edit'}
-			</button>
 		</div>
 
 		<!--
@@ -101,6 +107,25 @@
 					/>
 				{/if}
 			{/each}
+		</div>
+
+		<div class="mt-3 flex items-center justify-end gap-2">
+			{#if editing}
+				<button
+					onclick={handleDeleteClick}
+					class="nodrag rounded border border-red-200 bg-red-50 px-2 py-0.5 text-xs font-medium text-red-600 hover:bg-red-100"
+				>
+					Delete
+				</button>
+			{/if}
+			<button
+				onclick={() => (editing = !editing)}
+				class="nodrag rounded px-2 py-0.5 text-xs font-medium {editing
+					? 'bg-emerald-600 text-white hover:bg-emerald-700'
+					: 'bg-slate-100 text-slate-600 hover:bg-slate-200'}"
+			>
+				{editing ? 'Save' : 'Edit'}
+			</button>
 		</div>
 	</div>
 {/if}

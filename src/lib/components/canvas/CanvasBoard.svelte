@@ -87,6 +87,9 @@
 
 	let pickerPosition = $state<{ x: number; y: number } | null>(null);
 
+	/** Ids of notes created this session, in creation order — a Ctrl+Z/Cmd+Z undo stack for note creation. */
+	let createdNoteIds = $state.raw<string[]>([]);
+
 	/**
 	 * Opens the new-note template picker anchored at a viewport position.
 	 * @param clientX - Viewport x-coordinate to anchor the picker at.
@@ -107,7 +110,38 @@
 		const flowPosition = screenToFlowPosition({ x: pickerPosition.x, y: pickerPosition.y });
 		const note = noteStore.create(templateId, flowPosition.x, flowPosition.y);
 		nodes = [...nodes, noteToFlowNode(note)];
+		createdNoteIds = [...createdNoteIds, note.id];
 		pickerPosition = null;
+	}
+
+	/**
+	 * Undoes the most recent note creation (Ctrl+Z / Cmd+Z): removes that
+	 * note, its links, and its flow node, then targets the creation before
+	 * it on the next press. Ignored while focus is in a text input or
+	 * contenteditable, so it doesn't fight the browser's native text-undo
+	 * while editing a note field.
+	 * @param event - The keydown event to check and possibly consume.
+	 * @returns Nothing.
+	 */
+	function handleUndoKeydown(event: KeyboardEvent): void {
+		if (event.key.toLowerCase() !== 'z' || !(event.ctrlKey || event.metaKey) || event.shiftKey) {
+			return;
+		}
+		const target = event.target;
+		if (
+			target instanceof HTMLElement &&
+			(target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+		) {
+			return;
+		}
+		const id = createdNoteIds.at(-1);
+		if (!id) return;
+		event.preventDefault();
+		createdNoteIds = createdNoteIds.slice(0, -1);
+		noteStore.remove(id);
+		linkStore.removeForNote(id);
+		nodes = nodes.filter((node) => node.id !== id);
+		edges = edges.filter((edge) => edge.source !== id && edge.target !== id);
 	}
 
 	/**
@@ -142,6 +176,8 @@
 		for (const node of deleted.nodes) {
 			noteStore.remove(node.id);
 			linkStore.removeForNote(node.id);
+			// Keep the undo stack accurate: a note deleted this way is no longer there to undo.
+			createdNoteIds = createdNoteIds.filter((id) => id !== node.id);
 		}
 		for (const edge of deleted.edges) {
 			const match = linkStore.links.find(
@@ -151,6 +187,8 @@
 		}
 	}
 </script>
+
+<svelte:window onkeydown={handleUndoKeydown} />
 
 <div class="relative h-full w-full">
 	<SvelteFlow
