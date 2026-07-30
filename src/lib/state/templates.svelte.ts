@@ -6,14 +6,46 @@ const storage = createLocalStorageAdapter();
 /** Default struct source given to every newly created template. */
 const DEFAULT_DEFINITION = '{\n  title: string\n}';
 
+/** Stable id of the built-in, pinned "default" template — see {@link TemplateStore.ensureDefaultTemplate}. */
+export const DEFAULT_TEMPLATE_ID = 'default';
+
+/** Struct source of the built-in "default" template: a plain title + description. */
+const DEFAULT_TEMPLATE_DEFINITION = '{\n  title: string\n  description: string\n}';
+
 /**
  * Reactive singleton owning the collection of user-defined templates.
  * Every mutating method persists the full collection via {@link storage}
- * immediately after applying the change.
+ * immediately after applying the change. The built-in {@link DEFAULT_TEMPLATE_ID}
+ * template is pinned: it always exists and can never be renamed, redefined, or deleted.
  */
 class TemplateStore {
 	/** All templates, reactive via Svelte 5 runes. */
 	templates = $state<Template[]>(storage.loadTemplates());
+
+	/** Seeds the built-in default template on construction if it's missing. */
+	constructor() {
+		this.ensureDefaultTemplate();
+	}
+
+	/**
+	 * Guarantees the pinned {@link DEFAULT_TEMPLATE_ID} template exists, seeding
+	 * it (title + description, both string) if absent. Runs on every store
+	 * construction, so it also backfills the template for users who already
+	 * had other templates saved before this template was introduced.
+	 * @returns Nothing.
+	 */
+	private ensureDefaultTemplate(): void {
+		if (this.templates.some((t) => t.id === DEFAULT_TEMPLATE_ID)) return;
+		const now = new Date().toISOString();
+		this.templates.unshift({
+			id: DEFAULT_TEMPLATE_ID,
+			name: 'default',
+			definition: DEFAULT_TEMPLATE_DEFINITION,
+			createdAt: now,
+			updatedAt: now
+		});
+		this.persist();
+	}
 
 	/**
 	 * Creates a new template with a default single-field definition and returns it.
@@ -35,12 +67,14 @@ class TemplateStore {
 	}
 
 	/**
-	 * Renames an existing template by id. No-op if the id doesn't exist.
+	 * Renames an existing template by id. No-op if the id doesn't exist, or
+	 * for the pinned {@link DEFAULT_TEMPLATE_ID} template, which can never be modified.
 	 * @param id - The {@link Template.id} to rename.
 	 * @param name - The new display name.
 	 * @returns Nothing.
 	 */
 	rename(id: string, name: string): void {
+		if (id === DEFAULT_TEMPLATE_ID) return;
 		const template = this.templates.find((t) => t.id === id);
 		if (!template) return;
 		template.name = name;
@@ -49,12 +83,15 @@ class TemplateStore {
 	}
 
 	/**
-	 * Replaces a template's raw struct `definition` source. No-op if the id doesn't exist.
+	 * Replaces a template's raw struct `definition` source. No-op if the id
+	 * doesn't exist, or for the pinned {@link DEFAULT_TEMPLATE_ID} template,
+	 * which can never be modified.
 	 * @param id - The {@link Template.id} to update.
 	 * @param definition - The new raw struct source.
 	 * @returns Nothing.
 	 */
 	updateDefinition(id: string, definition: string): void {
+		if (id === DEFAULT_TEMPLATE_ID) return;
 		const template = this.templates.find((t) => t.id === id);
 		if (!template) return;
 		template.definition = definition;
@@ -72,11 +109,14 @@ class TemplateStore {
 	}
 
 	/**
-	 * Deletes a template by id. Existing notes referencing it are left untouched.
+	 * Deletes a template by id. Existing notes referencing it are left
+	 * untouched. No-op for the pinned {@link DEFAULT_TEMPLATE_ID} template,
+	 * which always exists.
 	 * @param id - The {@link Template.id} to delete.
 	 * @returns Nothing.
 	 */
 	remove(id: string): void {
+		if (id === DEFAULT_TEMPLATE_ID) return;
 		this.templates = this.templates.filter((t) => t.id !== id);
 		this.persist();
 	}

@@ -1,4 +1,4 @@
-import type { Note, NoteLink, Template } from './types';
+import type { EditorTheme, Note, NoteLink, Template } from './types';
 
 /**
  * Persistence contract for the app's three collections. Callers must never
@@ -19,6 +19,10 @@ export interface GraphNotesStorage {
 	loadLinks(): NoteLink[];
 	/** Persist the full set of manual note links, replacing whatever was saved before. */
 	saveLinks(links: NoteLink[]): void;
+	/** Load the user's chosen template-editor skin, or `'dark'` (the default) if none was saved. */
+	loadEditorTheme(): EditorTheme;
+	/** Persist the user's chosen template-editor skin. */
+	saveEditorTheme(theme: EditorTheme): void;
 }
 
 const STORAGE_PREFIX = 'graphnotes:v1';
@@ -26,7 +30,8 @@ const STORAGE_PREFIX = 'graphnotes:v1';
 const KEYS = {
 	templates: `${STORAGE_PREFIX}:templates`,
 	notes: `${STORAGE_PREFIX}:notes`,
-	links: `${STORAGE_PREFIX}:links`
+	links: `${STORAGE_PREFIX}:links`,
+	editorTheme: `${STORAGE_PREFIX}:editorTheme`
 } as const;
 
 /**
@@ -84,6 +89,8 @@ export function createLocalStorageAdapter(): GraphNotesStorage {
 		loadNotes: () => readJson<Note[]>(KEYS.notes, []),
 		saveNotes: (notes) => writeJson(KEYS.notes, notes),
 		loadLinks: () => readJson<NoteLink[]>(KEYS.links, []),
-		saveLinks: (links) => writeJson(KEYS.links, links)
+		saveLinks: (links) => writeJson(KEYS.links, links),
+		loadEditorTheme: () => readJson<EditorTheme>(KEYS.editorTheme, 'dark'),
+		saveEditorTheme: (theme) => writeJson(KEYS.editorTheme, theme)
 	};
 }

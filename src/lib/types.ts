@@ -5,6 +5,13 @@
 export type FieldType = 'string' | 'number' | 'markdown' | 'boolean' | 'date';
 
 /**
+ * The visual skin of the template struct editor. Persisted independently of
+ * the app's own (light-only) color scheme, so the editor can default to a
+ * different look. `dark` is the default.
+ */
+export type EditorTheme = 'dark' | 'light' | 'beige';
+
+/**
  * The runtime value a single field holds: the string/number/boolean shapes
  * that back the five {@link FieldType}s (`markdown` is stored as `string`,
  * same as `string`; `date` is stored as a `number` — epoch milliseconds —

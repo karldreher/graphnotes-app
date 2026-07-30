@@ -26,7 +26,9 @@
 	<header
 		class="flex h-14 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-4 shadow-sm"
 	>
-		<span class="text-sm font-semibold tracking-tight text-slate-800">GraphNotes</span>
+		<a href="/" class="text-xl font-semibold tracking-tight text-slate-800 hover:text-slate-600"
+			>GraphNotes</a
+		>
 		<nav class="flex items-center gap-1 rounded-full bg-slate-100 p-1">
 			{#each tabs as tab (tab.href)}
 				<a
