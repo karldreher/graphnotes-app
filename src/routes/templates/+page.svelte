@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { DEFAULT_TEMPLATE_ID, templateStore } from '$lib/state/templates.svelte';
+	import { noteStore } from '$lib/state/notes.svelte';
 	import {
 		FIELD_TYPES,
 		parseTemplateDefinition,
@@ -94,10 +95,13 @@
 						{template.name}
 					</button>
 					{#if template.id !== DEFAULT_TEMPLATE_ID}
+						{@const inUse = noteStore.notes.some((n) => n.templateId === template.id)}
 						<button
 							onclick={() => removeTemplate(template.id)}
+							disabled={inUse}
 							aria-label={`Delete ${template.name}`}
-							class="mr-2 hidden text-slate-400 hover:text-red-500 group-hover:inline"
+							title={inUse ? 'Cannot delete: in use by one or more notes.' : undefined}
+							class="mr-2 hidden text-slate-400 hover:text-red-500 group-hover:inline disabled:cursor-not-allowed disabled:text-slate-300 disabled:hover:text-slate-300"
 						>
 							✕
 						</button>

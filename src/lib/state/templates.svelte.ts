@@ -1,5 +1,6 @@
 import { createLocalStorageAdapter } from '../storage';
 import type { Template } from '../types';
+import { noteStore } from './notes.svelte';
 
 const storage = createLocalStorageAdapter();
 
@@ -109,14 +110,15 @@ class TemplateStore {
 	}
 
 	/**
-	 * Deletes a template by id. Existing notes referencing it are left
-	 * untouched. No-op for the pinned {@link DEFAULT_TEMPLATE_ID} template,
-	 * which always exists.
+	 * Deletes a template by id. No-op if the id doesn't exist, if it's the
+	 * pinned {@link DEFAULT_TEMPLATE_ID} template, or if any note still
+	 * references it — a template in use can't be removed out from under its notes.
 	 * @param id - The {@link Template.id} to delete.
 	 * @returns Nothing.
 	 */
 	remove(id: string): void {
 		if (id === DEFAULT_TEMPLATE_ID) return;
+		if (noteStore.notes.some((n) => n.templateId === id)) return;
 		this.templates = this.templates.filter((t) => t.id !== id);
 		this.persist();
 	}
