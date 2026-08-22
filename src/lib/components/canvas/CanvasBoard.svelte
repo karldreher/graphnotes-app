@@ -6,6 +6,7 @@
 		MiniMap,
 		SvelteFlow,
 		useSvelteFlow,
+		type Connection,
 		type Edge,
 		type Node
 	} from '@xyflow/svelte';
@@ -159,6 +160,22 @@
 	}
 
 	/**
+	 * Rejects connections a manual link should never represent: a note dragged onto
+	 * itself, or a second link in a direction that already has one. Svelte Flow calls
+	 * this during the drag rather than on drop, so a rejected connection shows the
+	 * invalid-connection styling and never reaches {@link handleConnect} — checking
+	 * inside `onconnect` would be too late, since the edge is pushed into the bound
+	 * `edges` array before that fires and would linger on screen unpersisted.
+	 * Only manual links are consulted; shadowing a derived `@mention` edge with an
+	 * explicit link is legitimate.
+	 * @param connection - The candidate connection's `source` and `target` note ids.
+	 * @returns `true` when the link may be created.
+	 */
+	function isValidConnection(connection: Edge | Connection): boolean {
+		return linkStore.canConnect(connection.source, connection.target);
+	}
+
+	/**
 	 * Persists a manually drawn connection once Svelte Flow has added it to the bound edges.
 	 * @param connection - The new connection's `source` and `target` note ids.
 	 * @returns Nothing.
@@ -199,6 +216,7 @@
 		deleteKey={['Backspace', 'Delete']}
 		onpaneclick={({ event }) => openPickerAt(event.clientX, event.clientY)}
 		onnodedragstop={handleNodeDragStop}
+		{isValidConnection}
 		onconnect={handleConnect}
 		ondelete={handleDelete}
 	>

@@ -1,5 +1,13 @@
 <script lang="ts">
-	import { Handle, Position, useSvelteFlow, type Node, type NodeProps } from '@xyflow/svelte';
+	import {
+		Handle,
+		Position,
+		useConnection,
+		useNodeConnections,
+		useSvelteFlow,
+		type Node,
+		type NodeProps
+	} from '@xyflow/svelte';
 	import { noteStore } from '$lib/state/notes.svelte';
 	import { templateStore } from '$lib/state/templates.svelte';
 	import { parseTemplateDefinition } from '$lib/templates/parser';
@@ -21,6 +29,45 @@
 	const fields = $derived(template ? parseTemplateDefinition(template.definition).fields : []);
 
 	const { deleteElements } = useSvelteFlow();
+
+	/*
+	 * Connections are looked up per handle, not per node: a note is very often wired
+	 * on one side only, and pinning both handles whenever the note had any edge left
+	 * an orphan dot floating on the unused side. Neither hook takes an `id` — inside
+	 * a custom node they read the node id from Svelte Flow's context, which also
+	 * avoids capturing `data.noteId` non-reactively at setup.
+	 */
+	const targetConnections = useNodeConnections({ handleType: 'target' });
+	const sourceConnections = useNodeConnections({ handleType: 'source' });
+	const connection = useConnection();
+
+	/**
+	 * Whether a handle stays visible regardless of hover. An unattached handle is
+	 * visual noise until it's actionable, so it only shows on hover (you're about to
+	 * drag from it) or while a connection is being dragged anywhere on the canvas
+	 * (you need a visible drop target). A handle that already has an edge is always
+	 * drawn, since an edge terminating at an invisible dot would look detached.
+	 * `@mention` edges count here too — they anchor to the same handles as manual links.
+	 * @param attached - Whether this specific handle has at least one edge on it.
+	 * @returns `true` when the handle should be visible without hovering the note.
+	 */
+	function isHandlePinned(attached: boolean): boolean {
+		return attached || connection.current.inProgress;
+	}
+
+	/**
+	 * Builds a handle's class list. Hidden handles use `opacity`, never `hidden` /
+	 * `display: none`: Svelte Flow measures each handle's position to anchor its edges
+	 * and to hit-test connection drops, and an unrendered handle would break both. At
+	 * `opacity-0` the handle is still laid out and still a valid drop target mid-drag,
+	 * it just isn't drawn.
+	 * @param pinned - The {@link isHandlePinned} result for this handle.
+	 * @returns The Tailwind class string to pass to the handle.
+	 */
+	function handleClass(pinned: boolean): string {
+		const visibility = pinned ? '!opacity-100' : '!opacity-0 group-hover:!opacity-100';
+		return `!h-3 !w-3 !bg-slate-400 transition-opacity ${visibility}`;
+	}
 
 	/**
 	 * Writes a single field's new value back into the note's data.
@@ -46,9 +93,17 @@
 </script>
 
 {#if note && template}
-	<div class="w-72 rounded-xl border border-slate-200 bg-white p-3 shadow-md">
-		<Handle type="target" position={Position.Left} class="!h-3 !w-3 !bg-slate-400" />
-		<Handle type="source" position={Position.Right} class="!h-3 !w-3 !bg-slate-400" />
+	<div class="group w-72 rounded-xl border border-slate-200 bg-white p-3 shadow-md">
+		<Handle
+			type="target"
+			position={Position.Left}
+			class={handleClass(isHandlePinned(targetConnections.current.length > 0))}
+		/>
+		<Handle
+			type="source"
+			position={Position.Right}
+			class={handleClass(isHandlePinned(sourceConnections.current.length > 0))}
+		/>
 
 		<div class="mb-2">
 			<span class="text-[10px] font-semibold tracking-wide text-slate-400 uppercase"

@@ -26,8 +26,38 @@ describe('LinkStore', () => {
 		expect(reloaded.links).toHaveLength(1);
 	});
 
+	it('ignores a note connected to itself', () => {
+		expect(linkStore.connect('a', 'a')).toBeNull();
+		expect(linkStore.links).toEqual([]);
+	});
+
+	it('ignores a duplicate link in a direction that already has one', () => {
+		linkStore.connect('a', 'b');
+		expect(linkStore.connect('a', 'b')).toBeNull();
+		expect(linkStore.links).toHaveLength(1);
+	});
+
+	it('allows the opposite direction of an existing link', () => {
+		linkStore.connect('a', 'b');
+		expect(linkStore.connect('b', 'a')).not.toBeNull();
+		expect(linkStore.links).toHaveLength(2);
+	});
+
+	it('drops self-links persisted by earlier builds when loading', async () => {
+		localStorage.setItem(
+			'graphnotes:v1:links',
+			JSON.stringify([
+				{ id: '1', sourceNoteId: 'a', targetNoteId: 'a', createdAt: '2020-01-01T00:00:00.000Z' },
+				{ id: '2', sourceNoteId: 'a', targetNoteId: 'b', createdAt: '2020-01-01T00:00:00.000Z' }
+			])
+		);
+		vi.resetModules();
+		const { linkStore: reloaded } = await import('./links.svelte');
+		expect(reloaded.links).toEqual([expect.objectContaining({ id: '2' })]);
+	});
+
 	it('removes a link by id', () => {
-		const link = linkStore.connect('a', 'b');
+		const link = linkStore.connect('a', 'b')!;
 		linkStore.remove(link.id);
 		expect(linkStore.links).toEqual([]);
 	});

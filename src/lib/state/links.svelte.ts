@@ -9,16 +9,27 @@ const storage = createLocalStorageAdapter();
  * the fly by `src/lib/templates/mentions.ts` and never stored here.
  */
 class LinkStore {
-	/** All manual note links, reactive via Svelte 5 runes. */
-	links = $state<NoteLink[]>(storage.loadLinks());
+	/**
+	 * All manual note links, reactive via Svelte 5 runes. Self-links are dropped on
+	 * load: earlier builds let a note be dragged onto itself, so previously saved
+	 * data can still contain rows {@link connect} would reject today.
+	 */
+	links = $state<NoteLink[]>(storage.loadLinks().filter((l) => l.sourceNoteId !== l.targetNoteId));
 
 	/**
 	 * Draws a new manual link from `sourceNoteId` to `targetNoteId` and returns it.
+	 * A note linked to itself carries no meaning here (the `@mention` path skips
+	 * self-references for the same reason), and a second link in a direction that
+	 * already has one adds nothing but an overlapping edge — both are refused.
+	 * The opposite direction is a distinct link and is always allowed.
 	 * @param sourceNoteId - The {@link Note.id} the link starts from.
 	 * @param targetNoteId - The {@link Note.id} the link points to.
-	 * @returns The newly created link.
+	 * @returns The newly created link, or `null` if it was a self-link or a
+	 * duplicate of an existing link in the same direction.
 	 */
-	connect(sourceNoteId: string, targetNoteId: string): NoteLink {
+	connect(sourceNoteId: string, targetNoteId: string): NoteLink | null {
+		if (!this.canConnect(sourceNoteId, targetNoteId)) return null;
+
 		const link: NoteLink = {
 			id: crypto.randomUUID(),
 			sourceNoteId,
@@ -28,6 +39,22 @@ class LinkStore {
 		this.links.push(link);
 		this.persist();
 		return link;
+	}
+
+	/**
+	 * Reports whether a manual link may be drawn from `sourceNoteId` to
+	 * `targetNoteId`. Split out of {@link connect} so the canvas can consult the
+	 * same rule mid-drag and reject the connection before Svelte Flow creates it.
+	 * @param sourceNoteId - The {@link Note.id} the candidate link starts from.
+	 * @param targetNoteId - The {@link Note.id} the candidate link points to.
+	 * @returns `false` for a self-link or a duplicate of an existing link in the
+	 * same direction, `true` otherwise.
+	 */
+	canConnect(sourceNoteId: string, targetNoteId: string): boolean {
+		if (sourceNoteId === targetNoteId) return false;
+		return !this.links.some(
+			(l) => l.sourceNoteId === sourceNoteId && l.targetNoteId === targetNoteId
+		);
 	}
 
 	/**
