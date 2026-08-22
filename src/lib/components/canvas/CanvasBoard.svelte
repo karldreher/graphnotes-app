@@ -1,0 +1,267 @@
+<script lang="ts">
+	import { untrack } from 'svelte';
+	import {
+		Background,
+		Controls,
+		MiniMap,
+		SvelteFlow,
+		useSvelteFlow,
+		type Connection,
+		type Edge,
+		type Node
+	} from '@xyflow/svelte';
+	import '@xyflow/svelte/dist/style.css';
+	import { noteStore } from '$lib/state/notes.svelte';
+	import { templateStore } from '$lib/state/templates.svelte';
+	import { linkStore } from '$lib/state/links.svelte';
+	import { deriveMentionLinks } from '$lib/templates/mentions';
+	import type { NoteLink } from '$lib/types';
+	import NoteNode from './NoteNode.svelte';
+	import type { NoteNodeData } from './types';
+
+	const nodeTypes = { note: NoteNode };
+
+	/**
+	 * Maps a persisted {@link Note} to the Svelte Flow node that renders it.
+	 * @param note - The note's id and canvas position.
+	 * @returns A Svelte Flow node whose data is just the note id; {@link NoteNode} reads the rest live.
+	 */
+	function noteToFlowNode(note: { id: string; x: number; y: number }): Node<NoteNodeData> {
+		return {
+			id: note.id,
+			type: 'note',
+			position: { x: note.x, y: note.y },
+			data: { noteId: note.id }
+		};
+	}
+
+	/**
+	 * Maps a persisted, manually drawn {@link NoteLink} to a selectable/deletable Svelte Flow edge.
+	 * @param link - The persisted manual link.
+	 * @returns The equivalent Svelte Flow edge.
+	 */
+	function manualLinkToEdge(link: NoteLink): Edge {
+		return { id: link.id, source: link.sourceNoteId, target: link.targetNoteId };
+	}
+
+	/**
+	 * Maps a derived `@mention` link to a read-only, dashed Svelte Flow edge.
+	 * @param link - The derived mention link (id prefixed `mention:`).
+	 * @returns A non-selectable, non-deletable Svelte Flow edge styled as dashed.
+	 */
+	function mentionLinkToEdge(link: NoteLink): Edge {
+		return {
+			id: link.id,
+			source: link.sourceNoteId,
+			target: link.targetNoteId,
+			style: 'stroke-dasharray: 5 4; stroke: #94a3b8;',
+			selectable: false,
+			deletable: false,
+			focusable: false
+		};
+	}
+
+	let nodes = $state.raw<Node<NoteNodeData>[]>(noteStore.notes.map(noteToFlowNode));
+	let edges = $state.raw<Edge[]>([
+		...linkStore.links.map(manualLinkToEdge),
+		...deriveMentionLinks(noteStore.notes, templateStore.templates).map(mentionLinkToEdge)
+	]);
+
+	/**
+	 * Keeps `@mention`-derived edges (id-prefixed `mention:`) in sync as note content changes,
+	 * without touching manually connected edges that Svelte Flow itself owns via `bind:edges`.
+	 * The `edges` read below is wrapped in `untrack` deliberately: this effect both reads and
+	 * writes `edges`, and without `untrack` that read would make `edges` one of the effect's own
+	 * dependencies — every write would then re-trigger the effect on itself, an infinite loop
+	 * (`effect_update_depth_exceeded`). `untrack` takes a one-off snapshot instead, so only real
+	 * changes to `noteStore.notes` / `templateStore.templates` re-run this effect.
+	 */
+	$effect(() => {
+		const freshMentionEdges = deriveMentionLinks(noteStore.notes, templateStore.templates).map(
+			mentionLinkToEdge
+		);
+		const manual = untrack(() => edges).filter((edge) => !edge.id.startsWith('mention:'));
+		edges = [...manual, ...freshMentionEdges];
+	});
+
+	const { screenToFlowPosition } = useSvelteFlow();
+
+	let pickerPosition = $state<{ x: number; y: number } | null>(null);
+
+	/** Ids of notes created this session, in creation order — a Ctrl+Z/Cmd+Z undo stack for note creation. */
+	let createdNoteIds = $state.raw<string[]>([]);
+
+	/**
+	 * Opens the new-note template picker anchored at a viewport position.
+	 * @param clientX - Viewport x-coordinate to anchor the picker at.
+	 * @param clientY - Viewport y-coordinate to anchor the picker at.
+	 * @returns Nothing.
+	 */
+	function openPickerAt(clientX: number, clientY: number): void {
+		pickerPosition = { x: clientX, y: clientY };
+	}
+
+	/**
+	 * Creates a note of `templateId` at the picker's last opened position and closes it.
+	 * @param templateId - The {@link Template.id} to instantiate.
+	 * @returns Nothing.
+	 */
+	function placeTemplate(templateId: string): void {
+		if (!pickerPosition) return;
+		const flowPosition = screenToFlowPosition({ x: pickerPosition.x, y: pickerPosition.y });
+		const note = noteStore.create(templateId, flowPosition.x, flowPosition.y);
+		nodes = [...nodes, noteToFlowNode(note)];
+		createdNoteIds = [...createdNoteIds, note.id];
+		pickerPosition = null;
+	}
+
+	/**
+	 * Undoes the most recent note creation (Ctrl+Z / Cmd+Z): removes that
+	 * note, its links, and its flow node, then targets the creation before
+	 * it on the next press. Ignored while focus is in a text input or
+	 * contenteditable, so it doesn't fight the browser's native text-undo
+	 * while editing a note field.
+	 * @param event - The keydown event to check and possibly consume.
+	 * @returns Nothing.
+	 */
+	function handleUndoKeydown(event: KeyboardEvent): void {
+		if (event.key.toLowerCase() !== 'z' || !(event.ctrlKey || event.metaKey) || event.shiftKey) {
+			return;
+		}
+		const target = event.target;
+		if (
+			target instanceof HTMLElement &&
+			(target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+		) {
+			return;
+		}
+		const id = createdNoteIds.at(-1);
+		if (!id) return;
+		event.preventDefault();
+		createdNoteIds = createdNoteIds.slice(0, -1);
+		noteStore.remove(id);
+		linkStore.removeForNote(id);
+		nodes = nodes.filter((node) => node.id !== id);
+		edges = edges.filter((edge) => edge.source !== id && edge.target !== id);
+	}
+
+	/**
+	 * Persists a note's final position once the user releases a drag.
+	 * @param dragStop - The drag-stop payload; its `targetNode` is the dragged node, with final position.
+	 * @returns Nothing.
+	 */
+	function handleNodeDragStop(dragStop: { targetNode: Node<NoteNodeData> | null }): void {
+		if (!dragStop.targetNode) return;
+		noteStore.move(
+			dragStop.targetNode.id,
+			dragStop.targetNode.position.x,
+			dragStop.targetNode.position.y
+		);
+	}
+
+	/**
+	 * Rejects connections a manual link should never represent: a note dragged onto
+	 * itself, or a second link in a direction that already has one. Svelte Flow calls
+	 * this during the drag rather than on drop, so a rejected connection shows the
+	 * invalid-connection styling and never reaches {@link handleConnect} — checking
+	 * inside `onconnect` would be too late, since the edge is pushed into the bound
+	 * `edges` array before that fires and would linger on screen unpersisted.
+	 * Only manual links are consulted; shadowing a derived `@mention` edge with an
+	 * explicit link is legitimate.
+	 * @param connection - The candidate connection's `source` and `target` note ids.
+	 * @returns `true` when the link may be created.
+	 */
+	function isValidConnection(connection: Edge | Connection): boolean {
+		return linkStore.canConnect(connection.source, connection.target);
+	}
+
+	/**
+	 * Persists a manually drawn connection once Svelte Flow has added it to the bound edges.
+	 * @param connection - The new connection's `source` and `target` note ids.
+	 * @returns Nothing.
+	 */
+	function handleConnect(connection: { source: string; target: string }): void {
+		linkStore.connect(connection.source, connection.target);
+	}
+
+	/**
+	 * Mirrors deletions Svelte Flow already applied to the bound arrays back into the stores.
+	 * @param deleted - The `nodes` and `edges` Svelte Flow just removed.
+	 * @returns Nothing.
+	 */
+	function handleDelete(deleted: { nodes: Node[]; edges: Edge[] }): void {
+		for (const node of deleted.nodes) {
+			noteStore.remove(node.id);
+			linkStore.removeForNote(node.id);
+			// Keep the undo stack accurate: a note deleted this way is no longer there to undo.
+			createdNoteIds = createdNoteIds.filter((id) => id !== node.id);
+		}
+		for (const edge of deleted.edges) {
+			const match = linkStore.links.find(
+				(link) => link.sourceNoteId === edge.source && link.targetNoteId === edge.target
+			);
+			if (match) linkStore.remove(match.id);
+		}
+	}
+</script>
+
+<svelte:window onkeydown={handleUndoKeydown} />
+
+<div class="relative h-full w-full">
+	<SvelteFlow
+		bind:nodes
+		bind:edges
+		{nodeTypes}
+		fitView
+		deleteKey={['Backspace', 'Delete']}
+		onpaneclick={({ event }) => openPickerAt(event.clientX, event.clientY)}
+		onnodedragstop={handleNodeDragStop}
+		{isValidConnection}
+		onconnect={handleConnect}
+		ondelete={handleDelete}
+	>
+		<Background />
+		<Controls />
+		<MiniMap pannable zoomable class="!hidden sm:!block" />
+	</SvelteFlow>
+
+	<button
+		onclick={(e) => {
+			const rect = e.currentTarget.getBoundingClientRect();
+			openPickerAt(rect.left, rect.bottom + 8);
+		}}
+		class="absolute top-4 left-4 z-10 rounded-full bg-slate-900 px-4 py-2 text-sm font-medium text-white shadow-lg hover:bg-slate-700"
+	>
+		+ New Note
+	</button>
+
+	{#if pickerPosition}
+		<button
+			class="fixed inset-0 z-10 cursor-default appearance-none border-0 bg-transparent p-0"
+			aria-label="Close template picker"
+			onclick={() => (pickerPosition = null)}
+		></button>
+		<div
+			class="fixed z-20 w-52 rounded-lg border border-slate-200 bg-white p-1.5 shadow-xl"
+			style={`left:${pickerPosition.x}px; top:${pickerPosition.y}px;`}
+		>
+			<p class="px-2 py-1 text-[10px] font-semibold tracking-wide text-slate-400 uppercase">
+				New note from
+			</p>
+			{#each templateStore.templates as template (template.id)}
+				<button
+					onclick={() => placeTemplate(template.id)}
+					class="block w-full rounded-md px-2 py-1.5 text-left text-sm text-slate-700 hover:bg-slate-100"
+				>
+					{template.name}
+				</button>
+			{/each}
+			{#if templateStore.templates.length === 0}
+				<p class="px-2 py-2 text-xs text-slate-400">
+					No templates yet. Create one in the <a href="/templates" class="underline">Templates</a>
+					tab.
+				</p>
+			{/if}
+		</div>
+	{/if}
+</div>
