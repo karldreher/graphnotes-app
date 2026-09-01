@@ -219,6 +219,7 @@
 		{isValidConnection}
 		onconnect={handleConnect}
 		ondelete={handleDelete}
+		proOptions={{ hideAttribution: true }}
 	>
 		<Background />
 		<Controls />
