@@ -1,14 +1,12 @@
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
 	import { basicSetup, EditorView } from 'codemirror';
+	import { Compartment, EditorSelection, EditorState, Prec, type Range } from '@codemirror/state';
 	import {
-		Compartment,
-		EditorSelection,
-		EditorState,
-		Prec,
-		type Range
-	} from '@codemirror/state';
-	import { autocompletion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
+		autocompletion,
+		type CompletionContext,
+		type CompletionResult
+	} from '@codemirror/autocomplete';
 	import { linter, type Diagnostic } from '@codemirror/lint';
 	import {
 		Decoration,
@@ -435,7 +433,10 @@
 				</div>
 			{/each}
 		</div>
-		<div class="flex shrink-0 items-center gap-1 rounded-full p-1" style="background-color: {palette.switcherBg};">
+		<div
+			class="flex shrink-0 items-center gap-1 rounded-full p-1"
+			style="background-color: {palette.switcherBg};"
+		>
 			{#each THEME_OPTIONS as option (option.value)}
 				<button
 					type="button"
