@@ -10,12 +10,16 @@
 	} from '@xyflow/svelte';
 	import { noteStore } from '$lib/state/notes.svelte';
 	import { templateStore } from '$lib/state/templates.svelte';
+	import { linkStore } from '$lib/state/links.svelte';
 	import { parseTemplateDefinition } from '$lib/templates/parser';
+	import { getLinkedNotes } from '$lib/templates/links';
+	import { slugifyTitle } from '$lib/templates/mentions';
 	import StringField from '$lib/components/fields/StringField.svelte';
 	import NumberField from '$lib/components/fields/NumberField.svelte';
 	import BooleanField from '$lib/components/fields/BooleanField.svelte';
 	import MarkdownField from '$lib/components/fields/MarkdownField.svelte';
 	import DateField from '$lib/components/fields/DateField.svelte';
+	import LinksField from '$lib/components/fields/LinksField.svelte';
 	import type { FieldValue } from '$lib/types';
 	import type { NoteNodeData } from './types';
 
@@ -28,7 +32,35 @@
 	const template = $derived(note ? templateStore.get(note.templateId) : undefined);
 	const fields = $derived(template ? parseTemplateDefinition(template.definition).fields : []);
 
-	const { deleteElements } = useSvelteFlow();
+	/** This note's linked notes, reduced to what `LinksField` needs to render badges. */
+	const linkedNotes = $derived(
+		note
+			? getLinkedNotes({
+					noteId: data.noteId,
+					notes: noteStore.notes,
+					templates: templateStore.templates,
+					manualLinks: linkStore.links
+				}).map((linked) => ({
+					id: linked.id,
+					// `title` is guaranteed a string on every note (parseTemplateDefinition always
+					// includes a `title: string` field), the same narrowing deriveMentionLinks relies on.
+					slug: slugifyTitle(typeof linked.data.title === 'string' ? linked.data.title : '')
+				}))
+			: []
+	);
+
+	const { deleteElements, fitView } = useSvelteFlow();
+
+	/**
+	 * Navigates the canvas to `noteId`'s note, animating the viewport so the
+	 * node is centered and fully visible. Used by a `links` field's badges to
+	 * jump to the linked note.
+	 * @param noteId - The {@link Note.id} to navigate to.
+	 * @returns Nothing.
+	 */
+	function navigateToNote(noteId: string): void {
+		fitView({ nodes: [{ id: noteId }], duration: 400, maxZoom: 1.5 });
+	}
 
 	/*
 	 * Connections are looked up per handle, not per node: a note is very often wired
@@ -121,11 +153,15 @@
 			`?? ''` / `?? 0` / `?? false` right after each cast is the real safety net, supplying a
 			valid default whenever a key is missing (new field, or a field removed from an old
 			template). `date` is stored as `number` (epoch milliseconds), same storage shape as
-			`number`, formatted to a calendar date only for display — see `src/lib/date.ts`.
+			`number`, formatted to a calendar date only for display — see `src/lib/date.ts`. `links`
+			is exempt from this pattern entirely: it never reads `note.data[field.name]`, since it's
+			computed from this note's link relationships rather than stored.
 		-->
 		<div class="space-y-2">
 			{#each fields as field (field.name)}
-				{#if field.type === 'string'}
+				{#if field.type === 'links'}
+					<LinksField label={field.name} {linkedNotes} onNavigate={navigateToNote} />
+				{:else if field.type === 'string'}
 					<StringField
 						label={field.name}
 						value={(note.data[field.name] as string) ?? ''}
@@ -153,7 +189,7 @@
 						mode={editing ? 'edit' : 'view'}
 						onChange={(v) => setField(field.name, v)}
 					/>
-				{:else}
+				{:else if field.type === 'markdown'}
 					<MarkdownField
 						label={field.name}
 						value={(note.data[field.name] as string) ?? ''}

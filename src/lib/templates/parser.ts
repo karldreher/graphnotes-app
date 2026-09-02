@@ -6,7 +6,8 @@ export const FIELD_TYPES: readonly FieldType[] = [
 	'number',
 	'markdown',
 	'boolean',
-	'date'
+	'date',
+	'links'
 ];
 
 /** Human-readable descriptions shown in the template editor's hover tooltips. */
@@ -16,7 +17,9 @@ export const FIELD_TYPE_DESCRIPTIONS: Record<FieldType, string> = {
 	markdown:
 		'Multi-line formatted text, supports @mentions of other notes. Renders as a markdown editor.',
 	boolean: 'A true/false value. Renders as a checkbox/toggle.',
-	date: 'A calendar date. Stored as a timestamp, rendered as a date picker and formatted date.'
+	date: 'A calendar date. Stored as a timestamp, rendered as a date picker and formatted date.',
+	links:
+		"Computed automatically from this note's connections (dragged links and @mentions). Shows every linked note as a clickable @badge. Nothing to type — not stored."
 };
 
 /** A single validation problem found in a template `definition` string. */

@@ -1,0 +1,90 @@
+import { describe, expect, it } from 'vitest';
+import { getLinkedNotes } from './links';
+import type { Note, NoteLink, Template } from '../types';
+
+const template = (id: string, definition: string): Template => ({
+	id,
+	name: id,
+	definition,
+	createdAt: '2026-01-01T00:00:00.000Z',
+	updatedAt: '2026-01-01T00:00:00.000Z'
+});
+
+const note = (id: string, templateId: string, data: Note['data']): Note => ({
+	id,
+	templateId,
+	x: 0,
+	y: 0,
+	data,
+	createdAt: '2026-01-01T00:00:00.000Z',
+	updatedAt: '2026-01-01T00:00:00.000Z'
+});
+
+const manualLink = (id: string, sourceNoteId: string, targetNoteId: string): NoteLink => ({
+	id,
+	sourceNoteId,
+	targetNoteId,
+	createdAt: '2026-01-01T00:00:00.000Z'
+});
+
+describe('getLinkedNotes', () => {
+	const templates = [template('tpl', '{\n  title: string\n  body: markdown\n}')];
+
+	it('resolves a manual link when the note is the source', () => {
+		const notes = [
+			note('a', 'tpl', { title: 'A', body: '' }),
+			note('b', 'tpl', { title: 'B', body: '' })
+		];
+		const links = [manualLink('link1', 'a', 'b')];
+		const result = getLinkedNotes({ noteId: 'a', notes, templates, manualLinks: links });
+		expect(result.map((n) => n.id)).toEqual(['b']);
+	});
+
+	it('resolves a manual link when the note is the target', () => {
+		const notes = [
+			note('a', 'tpl', { title: 'A', body: '' }),
+			note('b', 'tpl', { title: 'B', body: '' })
+		];
+		const links = [manualLink('link1', 'a', 'b')];
+		const result = getLinkedNotes({ noteId: 'b', notes, templates, manualLinks: links });
+		expect(result.map((n) => n.id)).toEqual(['a']);
+	});
+
+	it('resolves a mention link', () => {
+		const notes = [
+			note('a', 'tpl', { title: 'Hello World', body: '' }),
+			note('b', 'tpl', { title: 'Other', body: 'see @hello-world' })
+		];
+		const result = getLinkedNotes({ noteId: 'b', notes, templates, manualLinks: [] });
+		expect(result.map((n) => n.id)).toEqual(['a']);
+	});
+
+	it('dedupes a note linked both manually and by mention', () => {
+		const notes = [
+			note('a', 'tpl', { title: 'Hello World', body: '' }),
+			note('b', 'tpl', { title: 'Other', body: 'see @hello-world' })
+		];
+		const links = [manualLink('link1', 'b', 'a')];
+		const result = getLinkedNotes({ noteId: 'b', notes, templates, manualLinks: links });
+		expect(result).toHaveLength(1);
+		expect(result[0].id).toBe('a');
+	});
+
+	it('excludes unrelated notes', () => {
+		const notes = [
+			note('a', 'tpl', { title: 'A', body: '' }),
+			note('b', 'tpl', { title: 'B', body: '' }),
+			note('c', 'tpl', { title: 'C', body: '' })
+		];
+		const links = [manualLink('link1', 'a', 'b')];
+		const result = getLinkedNotes({ noteId: 'c', notes, templates, manualLinks: links });
+		expect(result).toEqual([]);
+	});
+
+	it('drops a manual link pointing at a note that no longer exists', () => {
+		const notes = [note('a', 'tpl', { title: 'A', body: '' })];
+		const links = [manualLink('link1', 'a', 'deleted-note')];
+		const result = getLinkedNotes({ noteId: 'a', notes, templates, manualLinks: links });
+		expect(result).toEqual([]);
+	});
+});
