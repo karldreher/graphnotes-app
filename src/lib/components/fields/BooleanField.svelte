@@ -7,11 +7,15 @@
 		value: boolean;
 		/** `'view'` shows a read-only badge; `'edit'` shows a checkbox. */
 		mode: 'view' | 'edit';
+		/** Tab order position for this field's input. */
+		tabindex: number;
 		/** Called with the new value when toggled in edit mode. */
 		onChange: (value: boolean) => void;
+		/** Called with the raw keydown event, so a parent can handle Enter-to-save. */
+		onKeydown: (event: KeyboardEvent) => void;
 	}
 
-	let { label, value, mode, onChange }: Props = $props();
+	let { label, value, mode, tabindex, onChange, onKeydown }: Props = $props();
 </script>
 
 {#if mode === 'edit'}
@@ -19,7 +23,9 @@
 		<input
 			type="checkbox"
 			checked={value}
+			{tabindex}
 			onchange={(e) => onChange(e.currentTarget.checked)}
+			onkeydown={onKeydown}
 			class="nodrag size-4 rounded border-slate-300"
 		/>
 		<span class="text-sm font-medium text-slate-600">{label}</span>

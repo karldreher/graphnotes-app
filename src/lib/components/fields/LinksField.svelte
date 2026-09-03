@@ -9,8 +9,7 @@
 
 	/**
 	 * Props for {@link LinksField}. The caller only renders this component
-	 * when `linkedNotes` has more than one entry — a note linked to at most
-	 * one other doesn't get a links section at all.
+	 * when `linkedNotes` is non-empty.
 	 */
 	interface Props {
 		/** Field label shown above the badges. */

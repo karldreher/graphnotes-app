@@ -52,4 +52,40 @@ describe('NoteStore', () => {
 		noteStore.remove(note.id);
 		expect(noteStore.notes).toEqual([]);
 	});
+
+	it('starts editing when no note is being edited', () => {
+		const note = noteStore.create('tpl-1', 0, 0);
+		expect(noteStore.startEditing(note.id)).toBe(true);
+		expect(noteStore.editingNoteId).toBe(note.id);
+	});
+
+	it('refuses to start editing a different note while one is already being edited', () => {
+		const a = noteStore.create('tpl-1', 0, 0);
+		const b = noteStore.create('tpl-1', 0, 0);
+		noteStore.startEditing(a.id);
+		expect(noteStore.startEditing(b.id)).toBe(false);
+		expect(noteStore.editingNoteId).toBe(a.id);
+	});
+
+	it('allows re-entering edit mode for the note already being edited', () => {
+		const note = noteStore.create('tpl-1', 0, 0);
+		noteStore.startEditing(note.id);
+		expect(noteStore.startEditing(note.id)).toBe(true);
+		expect(noteStore.editingNoteId).toBe(note.id);
+	});
+
+	it('stops editing the note that currently holds edit mode', () => {
+		const note = noteStore.create('tpl-1', 0, 0);
+		noteStore.startEditing(note.id);
+		noteStore.stopEditing(note.id);
+		expect(noteStore.editingNoteId).toBeNull();
+	});
+
+	it('is a no-op to stop editing a note that does not hold edit mode', () => {
+		const a = noteStore.create('tpl-1', 0, 0);
+		const b = noteStore.create('tpl-1', 0, 0);
+		noteStore.startEditing(a.id);
+		noteStore.stopEditing(b.id);
+		expect(noteStore.editingNoteId).toBe(a.id);
+	});
 });

@@ -12,6 +12,9 @@ class NoteStore {
 	/** All notes, reactive via Svelte 5 runes. */
 	notes = $state<Note[]>(storage.loadNotes());
 
+	/** Id of the note currently in edit mode canvas-wide, or `null` if none is. Runtime UI state, not persisted. */
+	editingNoteId = $state<string | null>(null);
+
 	/**
 	 * Creates a new note of `templateId` at canvas position `(x, y)` and returns it.
 	 * @param templateId - The {@link Template.id} the new note is an instance of.
@@ -63,6 +66,27 @@ class NoteStore {
 		Object.assign(note.data, patch);
 		note.updatedAt = new Date().toISOString();
 		this.persist();
+	}
+
+	/**
+	 * Attempts to put a note into edit mode. Enforces that only one note can be
+	 * edited at a time: fails if a different note already holds edit mode.
+	 * @param id - The {@link Note.id} to start editing.
+	 * @returns `true` if edit mode was entered, `false` if another note is already being edited.
+	 */
+	startEditing(id: string): boolean {
+		if (this.editingNoteId !== null && this.editingNoteId !== id) return false;
+		this.editingNoteId = id;
+		return true;
+	}
+
+	/**
+	 * Exits edit mode for a note. No-op if a different note currently holds edit mode.
+	 * @param id - The {@link Note.id} to stop editing.
+	 * @returns Nothing.
+	 */
+	stopEditing(id: string): void {
+		if (this.editingNoteId === id) this.editingNoteId = null;
 	}
 
 	/**
