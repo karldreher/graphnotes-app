@@ -7,7 +7,11 @@
 		slug: string;
 	}
 
-	/** Props for {@link LinksField}. */
+	/**
+	 * Props for {@link LinksField}. The caller only renders this component
+	 * when `linkedNotes` has more than one entry — a note linked to at most
+	 * one other doesn't get a links section at all.
+	 */
 	interface Props {
 		/** Field label shown above the badges. */
 		label: string;
@@ -22,19 +26,15 @@
 
 <div>
 	<span class="mb-0.5 block text-xs font-medium text-slate-400">{label}</span>
-	{#if linkedNotes.length > 0}
-		<div class="flex flex-wrap gap-1">
-			{#each linkedNotes as linked (linked.id)}
-				<button
-					type="button"
-					onclick={() => onNavigate(linked.id)}
-					class="nodrag rounded bg-sky-50 px-1 text-sm text-sky-700 hover:bg-sky-100 hover:underline"
-				>
-					@{linked.slug}
-				</button>
-			{/each}
-		</div>
-	{:else}
-		<p class="text-sm text-slate-400">—</p>
-	{/if}
+	<div class="flex flex-wrap gap-1">
+		{#each linkedNotes as linked (linked.id)}
+			<button
+				type="button"
+				onclick={() => onNavigate(linked.id)}
+				class="nodrag rounded bg-sky-50 px-1 text-sm text-sky-700 hover:bg-sky-100 hover:underline"
+			>
+				@{linked.slug}
+			</button>
+		{/each}
+	</div>
 </div>

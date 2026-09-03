@@ -160,7 +160,9 @@
 		<div class="space-y-2">
 			{#each fields as field (field.name)}
 				{#if field.type === 'links'}
-					<LinksField label={field.name} {linkedNotes} onNavigate={navigateToNote} />
+					{#if linkedNotes.length > 1}
+						<LinksField label={field.name} {linkedNotes} onNavigate={navigateToNote} />
+					{/if}
 				{:else if field.type === 'string'}
 					<StringField
 						label={field.name}
