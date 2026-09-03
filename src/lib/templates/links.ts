@@ -20,8 +20,7 @@ export interface GetLinkedNotesOptions {
  * manually and by mention is included once. A link pointing at a note that
  * no longer exists is silently skipped.
  * @param options - The note and link data to compute against.
- * @returns The distinct linked notes, in the order first found (manual
- * links before mention links).
+ * @returns The distinct linked notes, sorted alphabetically by title.
  */
 export function getLinkedNotes(options: GetLinkedNotesOptions): Note[] {
 	const { noteId, notes, templates, manualLinks } = options;
@@ -39,5 +38,13 @@ export function getLinkedNotes(options: GetLinkedNotesOptions): Note[] {
 		const linkedNote = notesById.get(id);
 		if (linkedNote) linked.push(linkedNote);
 	}
+	// `title` is guaranteed a string on every well-formed note (parseTemplateDefinition
+	// always includes a `title: string` field), but the `?? ''` matches the narrowing
+	// pattern used elsewhere (see `mentions.ts`) for notes with missing/legacy data.
+	linked.sort((a, b) => {
+		const titleA = typeof a.data.title === 'string' ? a.data.title : '';
+		const titleB = typeof b.data.title === 'string' ? b.data.title : '';
+		return titleA.localeCompare(titleB);
+	});
 	return linked;
 }

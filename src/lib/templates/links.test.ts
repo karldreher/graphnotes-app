@@ -87,4 +87,27 @@ describe('getLinkedNotes', () => {
 		const result = getLinkedNotes({ noteId: 'a', notes, templates, manualLinks: links });
 		expect(result).toEqual([]);
 	});
+
+	it('sorts linked notes alphabetically by title regardless of link order', () => {
+		const notes = [
+			note('a', 'tpl', { title: 'Center', body: '' }),
+			note('b', 'tpl', { title: 'Zebra', body: '' }),
+			note('c', 'tpl', { title: 'Apple', body: '' })
+		];
+		const links = [manualLink('link1', 'a', 'b'), manualLink('link2', 'a', 'c')];
+		const result = getLinkedNotes({ noteId: 'a', notes, templates, manualLinks: links });
+		expect(result.map((n) => n.data.title)).toEqual(['Apple', 'Zebra']);
+	});
+
+	it('shows a link on both notes when exactly two notes are linked to each other', () => {
+		const notes = [
+			note('a', 'tpl', { title: 'A', body: '' }),
+			note('b', 'tpl', { title: 'B', body: '' })
+		];
+		const links = [manualLink('link1', 'a', 'b')];
+		const resultA = getLinkedNotes({ noteId: 'a', notes, templates, manualLinks: links });
+		const resultB = getLinkedNotes({ noteId: 'b', notes, templates, manualLinks: links });
+		expect(resultA.map((n) => n.id)).toEqual(['b']);
+		expect(resultB.map((n) => n.id)).toEqual(['a']);
+	});
 });

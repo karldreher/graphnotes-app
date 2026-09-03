@@ -252,7 +252,7 @@
 					/>
 				{/if}
 			{/each}
-			{#if linkedNotes.length > 1}
+			{#if linkedNotes.length > 0}
 				<LinksField label="links" {linkedNotes} onNavigate={navigateToNote} />
 			{/if}
 		</div>
