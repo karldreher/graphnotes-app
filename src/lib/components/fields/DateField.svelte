@@ -9,11 +9,15 @@
 		value: number;
 		/** `'view'` shows a formatted date; `'edit'` shows a native date picker. */
 		mode: 'view' | 'edit';
+		/** Tab order position for this field's input. */
+		tabindex: number;
 		/** Called with the new epoch-milliseconds value when a date is picked in edit mode. */
 		onChange: (value: number) => void;
+		/** Called with the raw keydown event, so a parent can handle Enter-to-save. */
+		onKeydown: (event: KeyboardEvent) => void;
 	}
 
-	let { label, value, mode, onChange }: Props = $props();
+	let { label, value, mode, tabindex, onChange, onKeydown }: Props = $props();
 </script>
 
 {#if mode === 'edit'}
@@ -22,7 +26,9 @@
 		<input
 			type="date"
 			value={toDateInputValue(value)}
+			{tabindex}
 			oninput={(e) => onChange(fromDateInputValue(e.currentTarget.value))}
+			onkeydown={onKeydown}
 			class="nodrag w-full rounded-md border border-slate-200 px-2 py-1 text-sm focus:border-slate-400 focus:outline-none"
 		/>
 	</label>

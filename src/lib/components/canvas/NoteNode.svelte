@@ -21,12 +21,18 @@
 
 	let { data }: NodeProps<Node<NoteNodeData>> = $props();
 
-	/** Whether this note is showing editable inputs (`true`) or read-only rendered content. */
-	let editing = $state(false);
-
 	const note = $derived(noteStore.get(data.noteId));
 	const template = $derived(note ? templateStore.get(note.templateId) : undefined);
 	const fields = $derived(template ? parseTemplateDefinition(template.definition).fields : []);
+
+	/** Whether this note is showing editable inputs (`true`) or read-only rendered content. */
+	const editing = $derived(noteStore.editingNoteId === data.noteId);
+	/** Whether a different note is currently being edited, so this note's Edit button should be disabled. */
+	const editingBlocked = $derived(
+		noteStore.editingNoteId !== null && noteStore.editingNoteId !== data.noteId
+	);
+	/** Whether the note's title field is set to a non-blank value, gating Enter-to-save. */
+	const hasTitle = $derived(((note?.data.title as string) ?? '').trim().length > 0);
 
 	const { deleteElements } = useSvelteFlow();
 
@@ -80,6 +86,38 @@
 	}
 
 	/**
+	 * Toggles this note between edit and view mode via the note store, so
+	 * entering edit mode goes through {@link NoteStore.startEditing}'s
+	 * exclusivity check (the Edit button is disabled whenever it would fail,
+	 * so this is only reachable when the store is guaranteed to accept it).
+	 * @returns Nothing.
+	 */
+	function toggleEditing(): void {
+		if (editing) {
+			noteStore.stopEditing(data.noteId);
+		} else {
+			noteStore.startEditing(data.noteId);
+		}
+	}
+
+	/**
+	 * Commits the note's edits on a plain Enter keypress from any field, as
+	 * long as the title is non-blank. Relies on event bubbling from whichever
+	 * field input is focused, rather than a handler per field. Shift+Enter is
+	 * left untouched so the markdown field's textarea can still insert
+	 * newlines; when the title is blank, plain Enter is also left untouched so
+	 * the markdown field keeps its native newline behavior instead of the
+	 * keystroke being silently swallowed.
+	 * @param event - The bubbled keydown event from a field input.
+	 * @returns Nothing.
+	 */
+	function handleFieldsKeydown(event: KeyboardEvent): void {
+		if (event.key !== 'Enter' || event.shiftKey || !hasTitle) return;
+		event.preventDefault();
+		noteStore.stopEditing(data.noteId);
+	}
+
+	/**
 	 * Deletes this note after a confirmation prompt, via Svelte Flow's
 	 * `deleteElements` so the canvas's existing delete handler removes it
 	 * from the note/link stores and the bound canvas state the same way
@@ -124,41 +162,51 @@
 			`number`, formatted to a calendar date only for display — see `src/lib/date.ts`.
 		-->
 		<div class="space-y-2">
-			{#each fields as field (field.name)}
+			{#each fields as field, index (field.name)}
 				{#if field.type === 'string'}
 					<StringField
 						label={field.name}
 						value={(note.data[field.name] as string) ?? ''}
 						mode={editing ? 'edit' : 'view'}
+						tabindex={index + 1}
 						onChange={(v) => setField(field.name, v)}
+						onKeydown={handleFieldsKeydown}
 					/>
 				{:else if field.type === 'number'}
 					<NumberField
 						label={field.name}
 						value={(note.data[field.name] as number) ?? 0}
 						mode={editing ? 'edit' : 'view'}
+						tabindex={index + 1}
 						onChange={(v) => setField(field.name, v)}
+						onKeydown={handleFieldsKeydown}
 					/>
 				{:else if field.type === 'boolean'}
 					<BooleanField
 						label={field.name}
 						value={(note.data[field.name] as boolean) ?? false}
 						mode={editing ? 'edit' : 'view'}
+						tabindex={index + 1}
 						onChange={(v) => setField(field.name, v)}
+						onKeydown={handleFieldsKeydown}
 					/>
 				{:else if field.type === 'date'}
 					<DateField
 						label={field.name}
 						value={(note.data[field.name] as number) ?? 0}
 						mode={editing ? 'edit' : 'view'}
+						tabindex={index + 1}
 						onChange={(v) => setField(field.name, v)}
+						onKeydown={handleFieldsKeydown}
 					/>
 				{:else}
 					<MarkdownField
 						label={field.name}
 						value={(note.data[field.name] as string) ?? ''}
 						mode={editing ? 'edit' : 'view'}
+						tabindex={index + 1}
 						onChange={(v) => setField(field.name, v)}
+						onKeydown={handleFieldsKeydown}
 					/>
 				{/if}
 			{/each}
@@ -174,8 +222,10 @@
 				</button>
 			{/if}
 			<button
-				onclick={() => (editing = !editing)}
-				class="nodrag rounded px-2 py-0.5 text-xs font-medium {editing
+				onclick={toggleEditing}
+				disabled={editingBlocked}
+				title={editingBlocked ? 'Finish editing the other note first' : undefined}
+				class="nodrag rounded px-2 py-0.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50 {editing
 					? 'bg-emerald-600 text-white hover:bg-emerald-700'
 					: 'bg-slate-100 text-slate-600 hover:bg-slate-200'}"
 			>
