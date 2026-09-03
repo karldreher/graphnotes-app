@@ -31,6 +31,13 @@
 	const note = $derived(noteStore.get(data.noteId));
 	const template = $derived(note ? templateStore.get(note.templateId) : undefined);
 	const fields = $derived(template ? parseTemplateDefinition(template.definition).fields : []);
+	/**
+	 * Every field except `links`, which is never rendered at its declared
+	 * struct position — it's always pinned to the bottom of the card (see
+	 * the fixed block after this loop below), regardless of where the
+	 * author placed it or that {@link parseTemplateDefinition} auto-appends it.
+	 */
+	const displayFields = $derived(fields.filter((field) => field.type !== 'links'));
 
 	/** This note's linked notes, reduced to what `LinksField` needs to render badges. */
 	const linkedNotes = $derived(
@@ -155,15 +162,12 @@
 			template). `date` is stored as `number` (epoch milliseconds), same storage shape as
 			`number`, formatted to a calendar date only for display — see `src/lib/date.ts`. `links`
 			is exempt from this pattern entirely: it never reads `note.data[field.name]`, since it's
-			computed from this note's link relationships rather than stored.
+			computed from this note's link relationships rather than stored, and isn't rendered by
+			this loop at all — see `displayFields` and the fixed block below it.
 		-->
 		<div class="space-y-2">
-			{#each fields as field (field.name)}
-				{#if field.type === 'links'}
-					{#if linkedNotes.length > 1}
-						<LinksField label={field.name} {linkedNotes} onNavigate={navigateToNote} />
-					{/if}
-				{:else if field.type === 'string'}
+			{#each displayFields as field (field.name)}
+				{#if field.type === 'string'}
 					<StringField
 						label={field.name}
 						value={(note.data[field.name] as string) ?? ''}
@@ -200,6 +204,9 @@
 					/>
 				{/if}
 			{/each}
+			{#if linkedNotes.length > 1}
+				<LinksField label="links" {linkedNotes} onNavigate={navigateToNote} />
+			{/if}
 		</div>
 
 		<div class="mt-3 flex items-center justify-end gap-2">
