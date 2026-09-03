@@ -144,13 +144,11 @@
 			class={handleClass(isHandlePinned(sourceConnections.current.length > 0))}
 		/>
 
-		{#if editing}
-			<div class="mb-2 text-right">
-				<span class="text-[10px] font-semibold tracking-wide text-slate-400 uppercase"
-					>{template.name}</span
-				>
-			</div>
-		{/if}
+		<div class="mb-2">
+			<span class="text-[10px] font-semibold tracking-wide text-slate-400 uppercase"
+				>{template.name}</span
+			>
+		</div>
 
 		<!--
 			The `as string` / `as number` / `as boolean` casts below are a deliberate, narrow escape
