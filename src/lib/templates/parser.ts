@@ -6,7 +6,8 @@ export const FIELD_TYPES: readonly FieldType[] = [
 	'number',
 	'markdown',
 	'boolean',
-	'date'
+	'date',
+	'links'
 ];
 
 /** Human-readable descriptions shown in the template editor's hover tooltips. */
@@ -16,7 +17,9 @@ export const FIELD_TYPE_DESCRIPTIONS: Record<FieldType, string> = {
 	markdown:
 		'Multi-line formatted text, supports @mentions of other notes. Renders as a markdown editor.',
 	boolean: 'A true/false value. Renders as a checkbox/toggle.',
-	date: 'A calendar date. Stored as a timestamp, rendered as a date picker and formatted date.'
+	date: 'A calendar date. Stored as a timestamp, rendered as a date picker and formatted date.',
+	links:
+		"Always present on every template, auto-added at the end if not declared. Computed automatically from this note's connections (dragged links and @mentions) and shown as clickable @badges when there's more than one. Nothing to type — not stored."
 };
 
 /** A single validation problem found in a template `definition` string. */
@@ -35,7 +38,10 @@ export interface TemplateValidationResult {
 	isValid: boolean;
 	/** All problems found, empty when `isValid` is true. */
 	errors: TemplateValidationError[];
-	/** Parsed fields, always includes an auto-prepended `title: string` if missing. */
+	/**
+	 * Parsed fields, always includes an auto-prepended `title: string` and an
+	 * auto-appended `links: links` if the author didn't declare one.
+	 */
 	fields: TemplateField[];
 }
 
@@ -46,7 +52,9 @@ const FIELD_LINE_PATTERN = /^(\w+)\s*:\s*(\w+)(\s*)$/;
  * {@link TemplateField}s. The definition must be wrapped in `{ }` with one
  * `name: type` pair per line, no trailing `;`/`,`, no duplicate names, and
  * only {@link FIELD_TYPES} as types. A `title: string` field is always
- * present in the result, auto-prepended if the author didn't declare one.
+ * present in the result, auto-prepended if the author didn't declare one; a
+ * `links: links` field is likewise always present, auto-appended at the end
+ * if missing, so every note gets a links summary regardless of template.
  * @param definition - Raw struct source from a {@link Template.definition}.
  * @returns The validation outcome: validity, errors, and parsed fields.
  */
@@ -73,12 +81,20 @@ export function parseTemplateDefinition(definition: string): TemplateValidationR
 
 	const content = normalized.slice(1, -1).trim();
 	if (!content) {
-		return { isValid: true, errors: [], fields: [{ name: 'title', type: 'string' }] };
+		return {
+			isValid: true,
+			errors: [],
+			fields: [
+				{ name: 'title', type: 'string' },
+				{ name: 'links', type: 'links' }
+			]
+		};
 	}
 
 	const lines = content.split('\n').map((line) => line.trim());
 	const seenNames = new Set<string>();
 	let hasTitleField = false;
+	let hasLinksField = false;
 
 	lines.forEach((line, index) => {
 		if (!line) return;
@@ -118,6 +134,18 @@ export function parseTemplateDefinition(definition: string): TemplateValidationR
 			}
 		}
 
+		if (fieldName === 'links') {
+			hasLinksField = true;
+			if (fieldType !== 'links') {
+				errors.push({
+					line: lineNumber,
+					column: fieldName.length + 2,
+					message: "The 'links' field must be of type 'links'."
+				});
+				return;
+			}
+		}
+
 		if (!FIELD_TYPES.includes(fieldType as FieldType)) {
 			errors.push({
 				line: lineNumber,
@@ -133,6 +161,9 @@ export function parseTemplateDefinition(definition: string): TemplateValidationR
 
 	if (!hasTitleField) {
 		fields.unshift({ name: 'title', type: 'string' });
+	}
+	if (!hasLinksField) {
+		fields.push({ name: 'links', type: 'links' });
 	}
 
 	return { isValid: errors.length === 0, errors, fields };

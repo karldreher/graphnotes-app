@@ -9,7 +9,7 @@
 	import TemplateEditor from '$lib/components/templates/TemplateEditor.svelte';
 
 	/** Hover help text for the template-syntax "?" badge next to the name input. */
-	const TEMPLATE_HELP_TEXT = `Define fields as "name: type", one per line, inside { }.\nValid types: ${FIELD_TYPES.join(', ')}.\nEvery template must include a "title" field of type string.`;
+	const TEMPLATE_HELP_TEXT = `Define fields as "name: type", one per line, inside { }.\nValid types: ${FIELD_TYPES.join(', ')}.\nEvery template must include a "title" field of type string.\nA "links" field is always included automatically.`;
 
 	let selectedId = $state<string | null>(null);
 	let validation = $state<TemplateValidationResult | null>(null);
