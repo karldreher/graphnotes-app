@@ -1,8 +1,10 @@
 /**
  * The primitive value types a template field can declare. Each maps to a
- * distinct input component and validation rule set on the canvas.
+ * distinct input component and validation rule set on the canvas. `links` is
+ * a computed type: it renders a note's linked notes as clickable badges and
+ * has no corresponding {@link FieldValue} storage.
  */
-export type FieldType = 'string' | 'number' | 'markdown' | 'boolean' | 'date';
+export type FieldType = 'string' | 'number' | 'markdown' | 'boolean' | 'date' | 'links';
 
 /**
  * The visual skin of the template struct editor. Persisted independently of
@@ -13,9 +15,11 @@ export type EditorTheme = 'dark' | 'light' | 'beige';
 
 /**
  * The runtime value a single field holds: the string/number/boolean shapes
- * that back the five {@link FieldType}s (`markdown` is stored as `string`,
- * same as `string`; `date` is stored as a `number` — epoch milliseconds —
- * and only formatted as a `Date` for display, see `src/lib/date.ts`).
+ * that back the storage-backed {@link FieldType}s (`markdown` is stored as
+ * `string`, same as `string`; `date` is stored as a `number` — epoch
+ * milliseconds — and only formatted as a `Date` for display, see
+ * `src/lib/date.ts`). `links` has no member here: it's computed at render
+ * time from the note's link relationships, never stored in `note.data`.
  */
 export type FieldValue = string | number | boolean;
 

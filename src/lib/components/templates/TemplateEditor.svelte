@@ -1,7 +1,14 @@
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
 	import { basicSetup, EditorView } from 'codemirror';
-	import { Compartment, EditorSelection, EditorState, Prec, type Range } from '@codemirror/state';
+	import {
+		Compartment,
+		EditorSelection,
+		EditorState,
+		Prec,
+		type Range,
+		StateField
+	} from '@codemirror/state';
 	import {
 		autocompletion,
 		type CompletionContext,
@@ -14,7 +21,8 @@
 		hoverTooltip,
 		keymap,
 		ViewPlugin,
-		type ViewUpdate
+		type ViewUpdate,
+		WidgetType
 	} from '@codemirror/view';
 	import {
 		FIELD_TYPES,
@@ -244,6 +252,74 @@
 		{ decorations: (plugin) => plugin.decorations }
 	);
 
+	/** Matches a field line's name only, ignoring its type; used to detect an explicit `links` field. */
+	const FIELD_LINE_NAME = /^(\w+)\s*:/;
+
+	/**
+	 * Whether the document already declares a field literally named `links`.
+	 * {@link parseTemplateDefinition} auto-appends one regardless, so this
+	 * only exists to avoid also rendering the always-on hint line below when
+	 * the author typed their own — otherwise the two would look duplicated.
+	 * @param doc - The current document text.
+	 * @returns `true` if any line's field name is `links`.
+	 */
+	function hasExplicitLinksField(doc: string): boolean {
+		return doc.split('\n').some((line) => FIELD_LINE_NAME.exec(line.trim())?.[1] === 'links');
+	}
+
+	/**
+	 * Renders the fixed, non-editable "links: links" hint line shown just
+	 * above the closing brace. It's a CodeMirror widget, not real document
+	 * text, so it can never be selected, edited, or deleted like a normal
+	 * line — that's what makes every template always show a `links` field
+	 * without the author having to type or being able to remove it.
+	 */
+	class LinksFieldHintWidget extends WidgetType {
+		toDOM(): HTMLElement {
+			const line = document.createElement('div');
+			line.className = 'cm-line cm-links-field-hint';
+			line.textContent = '  links: links';
+			line.title = FIELD_TYPE_DESCRIPTIONS.links;
+			return line;
+		}
+		eq(other: WidgetType): boolean {
+			return other instanceof LinksFieldHintWidget;
+		}
+		ignoreEvent(): boolean {
+			return true;
+		}
+	}
+
+	/**
+	 * Computes the block decoration for the always-present `links` field
+	 * hint, positioned just before the document's closing `}` line. Skipped
+	 * when the author already declared their own `links` field (see
+	 * {@link hasExplicitLinksField}) or the document doesn't currently end in
+	 * a bare `}` (mid-edit, or not yet wrapped in braces at all).
+	 * @param state - The current CodeMirror editor state to compute the hint for.
+	 * @returns A single-widget decoration set, or an empty set when the hint shouldn't show.
+	 */
+	function computeLinksHintDecoration(state: EditorState): DecorationSet {
+		const doc = state.doc;
+		if (hasExplicitLinksField(doc.toString())) return Decoration.none;
+		const lastLine = doc.line(doc.lines);
+		if (lastLine.text.trim() !== '}') return Decoration.none;
+		return Decoration.set([
+			Decoration.widget({ widget: new LinksFieldHintWidget(), side: -1, block: true }).range(
+				lastLine.from
+			)
+		]);
+	}
+
+	// A block-level decoration (needed so the hint renders as its own line, not inline text)
+	// must come from a StateField, not a ViewPlugin — CodeMirror throws a RangeError otherwise.
+	const linksFieldHintField = StateField.define<DecorationSet>({
+		create: (state) => computeLinksHintDecoration(state),
+		update: (decorations, tr) =>
+			tr.docChanged ? computeLinksHintDecoration(tr.state) : decorations,
+		provide: (field) => EditorView.decorations.from(field)
+	});
+
 	/**
 	 * Suggests valid {@link FieldType} names once the cursor sits right after
 	 * a field name's colon (e.g. "title: str|"). Returns no completions
@@ -331,6 +407,12 @@
 				},
 				'.cm-cursor': { borderLeftColor: themePalette.cursor },
 				'.cm-type-keyword': { color: themePalette.typeKeyword, fontWeight: '600' },
+				'.cm-links-field-hint': {
+					color: themePalette.legendLabel,
+					fontStyle: 'italic',
+					userSelect: 'none',
+					cursor: 'default'
+				},
 				'.cm-tooltip': {
 					backgroundColor: themePalette.tooltipBg,
 					color: themePalette.tooltipText,
@@ -383,6 +465,7 @@
 					linter(templateLinter),
 					typeHoverTooltip,
 					typeHighlightPlugin,
+					linksFieldHintField,
 					autocompletion({ override: [typeCompletionSource] }),
 					EditorView.editable.of(!readOnly),
 					EditorState.readOnly.of(readOnly),
