@@ -99,12 +99,16 @@ class NoteStore {
 	}
 
 	/**
-	 * Deletes a note by id.
+	 * Deletes a note by id. Also exits edit mode if the deleted note held it —
+	 * otherwise `editingNoteId` would keep pointing at a note that no longer
+	 * exists, permanently blocking every other note's Edit button (see
+	 * `editingBlocked` in `NoteNode.svelte`) until the page is reloaded.
 	 * @param id - The {@link Note.id} to delete.
 	 * @returns Nothing.
 	 */
 	remove(id: string): void {
 		this.notes = this.notes.filter((n) => n.id !== id);
+		this.stopEditing(id);
 		this.persist();
 	}
 

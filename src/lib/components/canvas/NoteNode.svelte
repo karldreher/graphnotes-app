@@ -3,8 +3,10 @@
 		Handle,
 		Position,
 		useConnection,
+		useInternalNode,
 		useNodeConnections,
 		useSvelteFlow,
+		useViewport,
 		type Node,
 		type NodeProps
 	} from '@xyflow/svelte';
@@ -23,7 +25,7 @@
 	import type { FieldValue } from '$lib/types';
 	import type { NoteNodeData } from './types';
 
-	let { data }: NodeProps<Node<NoteNodeData>> = $props();
+	let { data, positionAbsoluteX, positionAbsoluteY }: NodeProps<Node<NoteNodeData>> = $props();
 
 	const note = $derived(noteStore.get(data.noteId));
 	const template = $derived(note ? templateStore.get(note.templateId) : undefined);
@@ -85,6 +87,58 @@
 	const targetConnections = useNodeConnections({ handleType: 'target' });
 	const sourceConnections = useNodeConnections({ handleType: 'source' });
 	const connection = useConnection();
+	const viewport = useViewport();
+	/**
+	 * This note's live measured size, for the whole-card hit test below.
+	 * `NodeProps.width`/`.height` (unlike `positionAbsoluteX`/`positionAbsoluteY`)
+	 * are only a node's explicit size *override* — `noteToFlowNode` never sets
+	 * one, so they're always `undefined` here. The actual rendered size only
+	 * ever reaches `measured.width`/`.height` on the internal node record.
+	 */
+	// svelte-ignore state_referenced_locally -- `data.noteId` is this node's stable identity for
+	// its whole lifetime (Svelte Flow tears down and remounts the component if a node's id ever
+	// changes, the same guarantee @xyflow/svelte's own NodeWrapper relies on for its `let { id }`).
+	const internalNode = useInternalNode(data.noteId);
+
+	/**
+	 * Whether this note's whole card is the current, valid drop target of an
+	 * in-progress connection drag started on some other note — not just its
+	 * tiny handle dot. `connection.current.pointer` is container-relative
+	 * screen pixels (an `@xyflow/system` internal detail, not flow
+	 * coordinates), so it's converted through the current viewport pan/zoom
+	 * before being rectangle-tested against this node's own flow-space bounds.
+	 * `fromHandle.type` decides which end of the eventual link `fromNode` is:
+	 * a drag can start from either this note's target or source dot (neither
+	 * sets `isConnectableStart={false}`), so when it started on a target
+	 * handle, `fromNode` is the link's target and this hovered note is the
+	 * source, not the other way around.
+	 * @returns `true` while a connection drag is in progress, aimed at this
+	 * note's card, and {@link LinkStore.canConnect} allows it. Only ever
+	 * considers this note's single target handle today; a future
+	 * account-level setting adding more anchors per note would pick among
+	 * them here instead.
+	 */
+	const isValidDropTarget = $derived.by(() => {
+		const c = connection.current;
+		if (!c.inProgress || c.fromNode.id === data.noteId) return false;
+
+		const width = internalNode.current?.measured.width;
+		const height = internalNode.current?.measured.height;
+		if (width == null || height == null) return false;
+
+		const [sourceId, targetId] =
+			c.fromHandle.type === 'source' ? [c.fromNode.id, data.noteId] : [data.noteId, c.fromNode.id];
+		if (!linkStore.canConnect(sourceId, targetId)) return false;
+
+		const flowX = (c.pointer.x - viewport.current.x) / viewport.current.zoom;
+		const flowY = (c.pointer.y - viewport.current.y) / viewport.current.zoom;
+		return (
+			flowX >= positionAbsoluteX &&
+			flowX <= positionAbsoluteX + width &&
+			flowY >= positionAbsoluteY &&
+			flowY <= positionAbsoluteY + height
+		);
+	});
 
 	/**
 	 * Whether a handle stays visible regardless of hover. An unattached handle is
@@ -170,7 +224,11 @@
 </script>
 
 {#if note && template}
-	<div class="group w-72 rounded-xl border border-slate-200 bg-white p-3 shadow-md">
+	<div
+		class="group w-72 rounded-xl border border-slate-200 bg-white p-3 shadow-md {isValidDropTarget
+			? 'ring-2 ring-slate-700'
+			: ''}"
+	>
 		<Handle
 			type="target"
 			position={Position.Left}

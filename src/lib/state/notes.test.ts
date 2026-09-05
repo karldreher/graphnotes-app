@@ -53,6 +53,21 @@ describe('NoteStore', () => {
 		expect(noteStore.notes).toEqual([]);
 	});
 
+	it('exits edit mode when the note being edited is removed', () => {
+		const note = noteStore.create('tpl-1', 0, 0);
+		noteStore.startEditing(note.id);
+		noteStore.remove(note.id);
+		expect(noteStore.editingNoteId).toBeNull();
+	});
+
+	it('leaves an unrelated note editing when removing a different note', () => {
+		const a = noteStore.create('tpl-1', 0, 0);
+		const b = noteStore.create('tpl-1', 0, 0);
+		noteStore.startEditing(a.id);
+		noteStore.remove(b.id);
+		expect(noteStore.editingNoteId).toBe(a.id);
+	});
+
 	it('starts editing when no note is being edited', () => {
 		const note = noteStore.create('tpl-1', 0, 0);
 		expect(noteStore.startEditing(note.id)).toBe(true);
