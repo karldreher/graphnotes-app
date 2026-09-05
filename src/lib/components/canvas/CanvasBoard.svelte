@@ -8,7 +8,8 @@
 		useSvelteFlow,
 		type Connection,
 		type Edge,
-		type Node
+		type Node,
+		type OnConnectEnd
 	} from '@xyflow/svelte';
 	import '@xyflow/svelte/dist/style.css';
 	import { noteStore } from '$lib/state/notes.svelte';
@@ -17,9 +18,17 @@
 	import { deriveMentionLinks } from '$lib/templates/mentions';
 	import type { NoteLink } from '$lib/types';
 	import NoteNode from './NoteNode.svelte';
+	import DeletableEdge from './DeletableEdge.svelte';
 	import type { NoteNodeData } from './types';
 
 	const nodeTypes = { note: NoteNode };
+	/**
+	 * Overrides Svelte Flow's built-in default edge (the bezier curve every
+	 * edge here renders as, since none set an explicit `type`) with one that
+	 * adds a press-and-hold-to-delete gesture — the only way to remove a link
+	 * on a touchscreen, where there's no keyboard for `deleteKey` to catch.
+	 */
+	const edgeTypes = { default: DeletableEdge };
 
 	/**
 	 * Maps a persisted {@link Note} to the Svelte Flow node that renders it.
@@ -185,6 +194,52 @@
 	}
 
 	/**
+	 * Falls back to a whole-card hit test when a connection drag is released
+	 * away from the small handle dot Svelte Flow itself snaps to within its
+	 * own `connectionRadius`. Runs in the same pointer-up call stack as
+	 * `onconnect`/{@link handleConnect}, after it: a non-null `toNode` here
+	 * means Svelte Flow's own near-the-dot attempt already ran (successfully
+	 * or not), so there is nothing left for this fallback to do.
+	 * @param event - The event that ended the drag. A touch release reports
+	 * its final position via `changedTouches`, since `touches` is already
+	 * empty by the time `touchend` fires.
+	 * @param connectionState - The drag's final state; `fromNode`/`fromHandle`
+	 * identify where it started, and are `null` when no drag was in progress.
+	 * @returns Nothing.
+	 */
+	const handleConnectEnd: OnConnectEnd = (event, connectionState) => {
+		if (!connectionState.fromNode || connectionState.toNode) return;
+
+		const client =
+			event instanceof MouseEvent
+				? { x: event.clientX, y: event.clientY }
+				: { x: event.changedTouches[0].clientX, y: event.changedTouches[0].clientY };
+		const point = screenToFlowPosition(client);
+
+		const target = nodes.find(
+			(node) =>
+				node.id !== connectionState.fromNode.id &&
+				point.x >= node.position.x &&
+				point.x <= node.position.x + (node.measured?.width ?? 0) &&
+				point.y >= node.position.y &&
+				point.y <= node.position.y + (node.measured?.height ?? 0)
+		);
+		if (!target) return;
+
+		// TODO: once account-level settings add more than the 2 anchors notes
+		// have today, this is where the anchor nearest the opposing card would
+		// be picked instead of always connecting to this note's one target handle.
+		const [sourceId, targetId] =
+			connectionState.fromHandle.type === 'source'
+				? [connectionState.fromNode.id, target.id]
+				: [target.id, connectionState.fromNode.id];
+		if (!linkStore.canConnect(sourceId, targetId)) return;
+
+		const link = linkStore.connect(sourceId, targetId);
+		if (link) edges = [...edges, manualLinkToEdge(link)];
+	};
+
+	/**
 	 * Mirrors deletions Svelte Flow already applied to the bound arrays back into the stores.
 	 * @param deleted - The `nodes` and `edges` Svelte Flow just removed.
 	 * @returns Nothing.
@@ -212,12 +267,14 @@
 		bind:nodes
 		bind:edges
 		{nodeTypes}
+		{edgeTypes}
 		fitView
 		deleteKey={['Backspace', 'Delete']}
 		onpaneclick={({ event }) => openPickerAt(event.clientX, event.clientY)}
 		onnodedragstop={handleNodeDragStop}
 		{isValidConnection}
 		onconnect={handleConnect}
+		onconnectend={handleConnectEnd}
 		ondelete={handleDelete}
 		proOptions={{ hideAttribution: true }}
 	>
