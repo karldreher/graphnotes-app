@@ -1,4 +1,4 @@
-import type { EditorTheme, Note, NoteLink, Template } from './types';
+import type { EditorTheme, Note, NoteLink, Template, Workspace } from './types';
 
 /**
  * Persistence contract for the app's three collections. Callers must never
@@ -23,6 +23,14 @@ export interface GraphNotesStorage {
 	loadEditorTheme(): EditorTheme;
 	/** Persist the user's chosen template-editor skin. */
 	saveEditorTheme(theme: EditorTheme): void;
+	/** Load all saved workspaces, or an empty array if none exist yet. */
+	loadWorkspaces(): Workspace[];
+	/** Persist the full set of workspaces, replacing whatever was saved before. */
+	saveWorkspaces(workspaces: Workspace[]): void;
+	/** Load the id of the workspace that was active when the app was last used, or `null` if none was saved. */
+	loadActiveWorkspaceId(): string | null;
+	/** Persist the id of the currently active workspace. */
+	saveActiveWorkspaceId(id: string): void;
 }
 
 const STORAGE_PREFIX = 'graphnotes:v1';
@@ -31,7 +39,9 @@ const KEYS = {
 	templates: `${STORAGE_PREFIX}:templates`,
 	notes: `${STORAGE_PREFIX}:notes`,
 	links: `${STORAGE_PREFIX}:links`,
-	editorTheme: `${STORAGE_PREFIX}:editorTheme`
+	editorTheme: `${STORAGE_PREFIX}:editorTheme`,
+	workspaces: `${STORAGE_PREFIX}:workspaces`,
+	activeWorkspaceId: `${STORAGE_PREFIX}:activeWorkspaceId`
 } as const;
 
 /**
@@ -91,6 +101,10 @@ export function createLocalStorageAdapter(): GraphNotesStorage {
 		loadLinks: () => readJson<NoteLink[]>(KEYS.links, []),
 		saveLinks: (links) => writeJson(KEYS.links, links),
 		loadEditorTheme: () => readJson<EditorTheme>(KEYS.editorTheme, 'dark'),
-		saveEditorTheme: (theme) => writeJson(KEYS.editorTheme, theme)
+		saveEditorTheme: (theme) => writeJson(KEYS.editorTheme, theme),
+		loadWorkspaces: () => readJson<Workspace[]>(KEYS.workspaces, []),
+		saveWorkspaces: (workspaces) => writeJson(KEYS.workspaces, workspaces),
+		loadActiveWorkspaceId: () => readJson<string | null>(KEYS.activeWorkspaceId, null),
+		saveActiveWorkspaceId: (id) => writeJson(KEYS.activeWorkspaceId, id)
 	};
 }

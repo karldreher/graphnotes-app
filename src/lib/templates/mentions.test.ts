@@ -41,6 +41,7 @@ const template = (id: string, definition: string): Template => ({
 const note = (id: string, templateId: string, data: Note['data']): Note => ({
 	id,
 	templateId,
+	workspaceId: 'w1',
 	x: 0,
 	y: 0,
 	data,

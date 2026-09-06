@@ -21,6 +21,14 @@
 	import DeletableEdge from './DeletableEdge.svelte';
 	import type { NoteNodeData } from './types';
 
+	/** Props for the canvas board. */
+	interface Props {
+		/** The {@link Workspace.id} whose notes and links this instance renders, and that new notes are created into. */
+		workspaceId: string;
+	}
+
+	let { workspaceId }: Props = $props();
+
 	const nodeTypes = { note: NoteNode };
 	/**
 	 * Overrides Svelte Flow's built-in default edge (the bezier curve every
@@ -40,7 +48,7 @@
 			id: note.id,
 			type: 'note',
 			position: { x: note.x, y: note.y },
-			data: { noteId: note.id }
+			data: { noteId: note.id, workspaceId }
 		};
 	}
 
@@ -70,10 +78,26 @@
 		};
 	}
 
-	let nodes = $state.raw<Node<NoteNodeData>[]>(noteStore.notes.map(noteToFlowNode));
+	/**
+	 * This board's notes, scoped to {@link workspaceId}. `CanvasBoard` fully remounts on workspace
+	 * switch (see the `{#key}` block in `+page.svelte`), so it's safe to read this once here and
+	 * re-derive it inside the mention-edges effect below rather than making it itself reactive.
+	 * @returns This board's notes, filtered to its workspace.
+	 */
+	function workspaceNotes() {
+		return noteStore.notes.filter((n) => n.workspaceId === workspaceId);
+	}
+
+	const initialNotes = workspaceNotes();
+	const initialNoteIds = new Set(initialNotes.map((n) => n.id));
+	// Both endpoints of a manual link share a workspace by construction (see NoteLink's TSDoc),
+	// so checking only sourceNoteId is sufficient to scope this board's links.
+	const initialLinks = linkStore.links.filter((l) => initialNoteIds.has(l.sourceNoteId));
+
+	let nodes = $state.raw<Node<NoteNodeData>[]>(initialNotes.map(noteToFlowNode));
 	let edges = $state.raw<Edge[]>([
-		...linkStore.links.map(manualLinkToEdge),
-		...deriveMentionLinks(noteStore.notes, templateStore.templates).map(mentionLinkToEdge)
+		...initialLinks.map(manualLinkToEdge),
+		...deriveMentionLinks(initialNotes, templateStore.templates).map(mentionLinkToEdge)
 	]);
 
 	/**
@@ -83,10 +107,12 @@
 	 * writes `edges`, and without `untrack` that read would make `edges` one of the effect's own
 	 * dependencies — every write would then re-trigger the effect on itself, an infinite loop
 	 * (`effect_update_depth_exceeded`). `untrack` takes a one-off snapshot instead, so only real
-	 * changes to `noteStore.notes` / `templateStore.templates` re-run this effect.
+	 * changes to `noteStore.notes` / `templateStore.templates` re-run this effect. Notes are
+	 * re-filtered to this board's workspace on every run, not just at initial seed, so a note
+	 * changing in another (unmounted) workspace can never widen this board's mention matches.
 	 */
 	$effect(() => {
-		const freshMentionEdges = deriveMentionLinks(noteStore.notes, templateStore.templates).map(
+		const freshMentionEdges = deriveMentionLinks(workspaceNotes(), templateStore.templates).map(
 			mentionLinkToEdge
 		);
 		const manual = untrack(() => edges).filter((edge) => !edge.id.startsWith('mention:'));
@@ -118,7 +144,7 @@
 	function placeTemplate(templateId: string): void {
 		if (!pickerPosition) return;
 		const flowPosition = screenToFlowPosition({ x: pickerPosition.x, y: pickerPosition.y });
-		const note = noteStore.create(templateId, flowPosition.x, flowPosition.y);
+		const note = noteStore.create(templateId, workspaceId, flowPosition.x, flowPosition.y);
 		nodes = [...nodes, noteToFlowNode(note)];
 		createdNoteIds = [...createdNoteIds, note.id];
 		pickerPosition = null;

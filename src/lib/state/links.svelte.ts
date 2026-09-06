@@ -77,6 +77,23 @@ class LinkStore {
 		this.persist();
 	}
 
+	/**
+	 * Removes every manual link touching any note in `noteIds` in one batch — a
+	 * plural counterpart to {@link removeForNote} used when a workspace is
+	 * deleted and all its notes are removed together, so this persists once
+	 * instead of once per note.
+	 * @param noteIds - The {@link Note.id}s whose links should all be removed.
+	 * @returns Nothing.
+	 */
+	removeForNotes(noteIds: string[]): void {
+		if (noteIds.length === 0) return;
+		const removed = new Set(noteIds);
+		this.links = this.links.filter(
+			(l) => !removed.has(l.sourceNoteId) && !removed.has(l.targetNoteId)
+		);
+		this.persist();
+	}
+
 	private persist(): void {
 		storage.saveLinks(this.links);
 	}

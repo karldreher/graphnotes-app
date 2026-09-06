@@ -71,4 +71,27 @@ describe('LinkStore', () => {
 			expect.objectContaining({ sourceNoteId: 'c', targetNoteId: 'd' })
 		]);
 	});
+
+	it('removes every link touching any note in a batch', () => {
+		linkStore.connect('a', 'b');
+		linkStore.connect('b', 'c');
+		linkStore.connect('c', 'd');
+		linkStore.removeForNotes(['a', 'c']);
+		expect(linkStore.links).toEqual([]);
+	});
+
+	it('leaves unrelated links untouched by a batch removal', () => {
+		linkStore.connect('a', 'b');
+		linkStore.connect('c', 'd');
+		linkStore.removeForNotes(['a']);
+		expect(linkStore.links).toEqual([
+			expect.objectContaining({ sourceNoteId: 'c', targetNoteId: 'd' })
+		]);
+	});
+
+	it('is a no-op when batch-removing an empty list of notes', () => {
+		linkStore.connect('a', 'b');
+		linkStore.removeForNotes([]);
+		expect(linkStore.links).toHaveLength(1);
+	});
 });

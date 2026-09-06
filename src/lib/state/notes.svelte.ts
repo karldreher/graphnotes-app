@@ -18,15 +18,17 @@ class NoteStore {
 	/**
 	 * Creates a new note of `templateId` at canvas position `(x, y)` and returns it.
 	 * @param templateId - The {@link Template.id} the new note is an instance of.
+	 * @param workspaceId - The {@link Workspace.id} this note belongs to.
 	 * @param x - Initial canvas x-position.
 	 * @param y - Initial canvas y-position.
 	 * @returns The newly created note.
 	 */
-	create(templateId: string, x: number, y: number): Note {
+	create(templateId: string, workspaceId: string, x: number, y: number): Note {
 		const now = new Date().toISOString();
 		const note: Note = {
 			id: crypto.randomUUID(),
 			templateId,
+			workspaceId,
 			x,
 			y,
 			data: {},
@@ -110,6 +112,51 @@ class NoteStore {
 		this.notes = this.notes.filter((n) => n.id !== id);
 		this.stopEditing(id);
 		this.persist();
+	}
+
+	/**
+	 * Deletes every note belonging to `workspaceId` in one batch, exiting edit
+	 * mode if the note that held it is among them. Used when a workspace is
+	 * deleted; link cleanup is the caller's responsibility (see
+	 * `WorkspaceStore.remove`, which also calls `linkStore.removeForNotes`).
+	 * @param workspaceId - The {@link Workspace.id} whose notes should all be deleted.
+	 * @returns Nothing.
+	 */
+	removeForWorkspace(workspaceId: string): void {
+		const removedIds = new Set(
+			this.notes.filter((n) => n.workspaceId === workspaceId).map((n) => n.id)
+		);
+		if (removedIds.size === 0) return;
+		this.notes = this.notes.filter((n) => !removedIds.has(n.id));
+		if (this.editingNoteId !== null && removedIds.has(this.editingNoteId)) {
+			this.editingNoteId = null;
+		}
+		this.persist();
+	}
+
+	/**
+	 * Backfills `workspaceId` onto any notes persisted before workspaces
+	 * existed, assigning `defaultWorkspaceId`. A no-op (and doesn't persist)
+	 * once every note already has one. Lives on `NoteStore` rather than
+	 * `WorkspaceStore` so it can mutate `this.notes` directly; `WorkspaceStore`'s
+	 * constructor calls it exactly once, passing its seeded/resolved default
+	 * workspace's id — this keeps the import edge one-directional
+	 * (`workspaces.svelte.ts` → `notes.svelte.ts`), avoiding a cycle.
+	 * @param defaultWorkspaceId - The {@link Workspace.id} to assign to any note missing one.
+	 * @returns Nothing.
+	 */
+	backfillMissingWorkspaceId(defaultWorkspaceId: string): void {
+		let changed = false;
+		for (const note of this.notes) {
+			// `!note.workspaceId` is a runtime guard, not a type-level one: legacy JSON loaded via
+			// `readJson<Note[]>` is blindly cast, so a pre-migration record can lack this field at
+			// runtime even though TS believes it's always a `string`.
+			if (!note.workspaceId) {
+				note.workspaceId = defaultWorkspaceId;
+				changed = true;
+			}
+		}
+		if (changed) this.persist();
 	}
 
 	private persist(): void {
