@@ -53,6 +53,20 @@ export interface Template {
 }
 
 /**
+ * An independent canvas workspace: its own set of notes and links. Templates
+ * are NOT scoped per workspace — they remain global (see `TemplateStore`).
+ * Exactly one workspace is active at a time (`WorkspaceStore.activeId`); at
+ * least one workspace always exists (`WorkspaceStore` seeds "Default" on
+ * first run and refuses to delete the last remaining one).
+ */
+export interface Workspace {
+	/** Stable unique identifier. */
+	id: string;
+	/** Human-readable name shown in the tab bar. */
+	name: string;
+}
+
+/**
  * A sticky-note instance placed on the canvas, backed by exactly one
  * {@link Template}.
  */
@@ -61,6 +75,8 @@ export interface Note {
 	id: string;
 	/** The {@link Template.id} this note's fields and validation come from. */
 	templateId: string;
+	/** The {@link Workspace.id} this note belongs to. Notes and their links are scoped per workspace; templates are not. */
+	workspaceId: string;
 	/** Canvas x-position (Svelte Flow coordinate space). */
 	x: number;
 	/** Canvas y-position (Svelte Flow coordinate space). */
@@ -81,7 +97,11 @@ export interface Note {
  * A manually drawn, persisted connection between two notes, created by
  * dragging a connection on the canvas. Distinct from the read-only links
  * derived at render time from `@mention` text in markdown fields (see
- * `src/lib/templates/mentions.ts`), which are never persisted.
+ * `src/lib/templates/mentions.ts`), which are never persisted. Carries no
+ * `workspaceId` of its own: a link's endpoints always share a workspace by
+ * construction (links are only ever drawn between two notes visible on the
+ * same mounted canvas), so its workspace is implied by either endpoint's
+ * `Note.workspaceId`.
  */
 export interface NoteLink {
 	/** Stable unique identifier. */

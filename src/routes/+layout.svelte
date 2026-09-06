@@ -2,6 +2,7 @@
 	import type { Snippet } from 'svelte';
 	import favicon from '$lib/assets/favicon.svg';
 	import { page } from '$app/state';
+	import WorkspaceTabs from '$lib/components/layout/WorkspaceTabs.svelte';
 	import '../app.css';
 
 	/** Props for the root layout: the routed page content to render below the tab bar. */
@@ -13,7 +14,7 @@
 	let { children }: Props = $props();
 
 	const tabs = [
-		{ href: '/', label: 'Canvas' },
+		{ href: '/', label: 'Workspaces' },
 		{ href: '/templates', label: 'Templates' }
 	];
 </script>
@@ -26,10 +27,17 @@
 	<header
 		class="flex h-14 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-4 shadow-sm"
 	>
-		<a href="/" class="text-xl font-semibold tracking-tight text-slate-800 hover:text-slate-600"
-			>GraphNotes</a
-		>
-		<nav class="flex items-center gap-1 rounded-full bg-slate-100 p-1">
+		<div class="flex min-w-0 flex-1 items-center gap-4">
+			<a
+				href="/"
+				class="shrink-0 text-xl font-semibold tracking-tight text-slate-800 hover:text-slate-600"
+				>GraphNotes</a
+			>
+			{#if page.url.pathname === '/'}
+				<WorkspaceTabs />
+			{/if}
+		</div>
+		<nav class="flex shrink-0 items-center gap-1 rounded-full bg-slate-100 p-1">
 			{#each tabs as tab (tab.href)}
 				<a
 					href={tab.href}

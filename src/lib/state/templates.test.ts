@@ -75,7 +75,7 @@ describe('TemplateStore', () => {
 	it('does not remove a template referenced by a note', async () => {
 		const { noteStore } = await import('./notes.svelte');
 		const template = templateStore.create('Person');
-		noteStore.create(template.id, 0, 0);
+		noteStore.create(template.id, 'ws-1', 0, 0);
 		templateStore.remove(template.id);
 		expect(templateStore.templates.some((t) => t.id === template.id)).toBe(true);
 	});

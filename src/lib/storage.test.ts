@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createLocalStorageAdapter } from './storage';
-import type { Note, NoteLink, Template } from './types';
+import type { Note, NoteLink, Template, Workspace } from './types';
 
 beforeEach(() => {
 	localStorage.clear();
@@ -12,6 +12,7 @@ describe('createLocalStorageAdapter', () => {
 		expect(storage.loadTemplates()).toEqual([]);
 		expect(storage.loadNotes()).toEqual([]);
 		expect(storage.loadLinks()).toEqual([]);
+		expect(storage.loadWorkspaces()).toEqual([]);
 	});
 
 	it('round-trips templates through save/load', () => {
@@ -35,6 +36,7 @@ describe('createLocalStorageAdapter', () => {
 			{
 				id: 'n1',
 				templateId: 't1',
+				workspaceId: 'w1',
 				x: 10,
 				y: 20,
 				data: { title: 'Hi' },
@@ -53,6 +55,20 @@ describe('createLocalStorageAdapter', () => {
 		];
 		storage.saveLinks(links);
 		expect(storage.loadLinks()).toEqual(links);
+	});
+
+	it('round-trips workspaces through save/load', () => {
+		const storage = createLocalStorageAdapter();
+		const workspaces: Workspace[] = [{ id: 'w1', name: 'Default' }];
+		storage.saveWorkspaces(workspaces);
+		expect(storage.loadWorkspaces()).toEqual(workspaces);
+	});
+
+	it('returns null for the active workspace id before anything is saved, and round-trips it after', () => {
+		const storage = createLocalStorageAdapter();
+		expect(storage.loadActiveWorkspaceId()).toBeNull();
+		storage.saveActiveWorkspaceId('w1');
+		expect(storage.loadActiveWorkspaceId()).toBe('w1');
 	});
 
 	it('falls back to an empty array when a stored value is corrupt JSON', () => {

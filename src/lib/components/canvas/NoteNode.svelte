@@ -52,8 +52,13 @@
 		note
 			? getLinkedNotes({
 					noteId: data.noteId,
-					notes: noteStore.notes,
+					// Scoped to this node's workspace: deriveMentionLinks (used internally here) matches
+					// @mentions by title slug across whatever notes it's given, so leaving this
+					// unfiltered would let two same-titled notes in different workspaces falsely link.
+					notes: noteStore.notes.filter((n) => n.workspaceId === data.workspaceId),
 					templates: templateStore.templates,
+					// Unfiltered: note ids are globally-unique UUIDs, and a manual link can't reference
+					// a note outside this workspace anyway (see NoteLink's TSDoc invariant).
 					manualLinks: linkStore.links
 				}).map((linked) => ({
 					id: linked.id,
