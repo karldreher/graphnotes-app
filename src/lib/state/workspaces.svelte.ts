@@ -2,6 +2,7 @@ import { createLocalStorageAdapter } from '../storage';
 import type { Workspace } from '../types';
 import { noteStore } from './notes.svelte';
 import { linkStore } from './links.svelte';
+import { newId } from './entity';
 
 const storage = createLocalStorageAdapter();
 
@@ -78,7 +79,7 @@ class WorkspaceStore {
 	 */
 	create(): Workspace {
 		const workspace: Workspace = {
-			id: crypto.randomUUID(),
+			id: newId(),
 			name: `Workspace ${this.workspaces.length + 1}`
 		};
 		this.workspaces.push(workspace);

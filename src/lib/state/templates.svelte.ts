@@ -1,6 +1,7 @@
 import { createLocalStorageAdapter } from '../storage';
 import type { Template } from '../types';
 import { noteStore } from './notes.svelte';
+import { newId, now } from './entity';
 
 const storage = createLocalStorageAdapter();
 
@@ -37,13 +38,13 @@ class TemplateStore {
 	 */
 	private ensureDefaultTemplate(): void {
 		if (this.templates.some((t) => t.id === DEFAULT_TEMPLATE_ID)) return;
-		const now = new Date().toISOString();
+		const timestamp = now();
 		this.templates.unshift({
 			id: DEFAULT_TEMPLATE_ID,
 			name: 'default',
 			definition: DEFAULT_TEMPLATE_DEFINITION,
-			createdAt: now,
-			updatedAt: now
+			createdAt: timestamp,
+			updatedAt: timestamp
 		});
 		this.persist();
 	}
@@ -54,13 +55,13 @@ class TemplateStore {
 	 * @returns The newly created template.
 	 */
 	create(name: string): Template {
-		const now = new Date().toISOString();
+		const timestamp = now();
 		const template: Template = {
-			id: crypto.randomUUID(),
+			id: newId(),
 			name,
 			definition: DEFAULT_DEFINITION,
-			createdAt: now,
-			updatedAt: now
+			createdAt: timestamp,
+			updatedAt: timestamp
 		};
 		this.templates.push(template);
 		this.persist();
@@ -79,7 +80,7 @@ class TemplateStore {
 		const template = this.templates.find((t) => t.id === id);
 		if (!template) return;
 		template.name = name;
-		template.updatedAt = new Date().toISOString();
+		template.updatedAt = now();
 		this.persist();
 	}
 
@@ -96,7 +97,7 @@ class TemplateStore {
 		const template = this.templates.find((t) => t.id === id);
 		if (!template) return;
 		template.definition = definition;
-		template.updatedAt = new Date().toISOString();
+		template.updatedAt = now();
 		this.persist();
 	}
 

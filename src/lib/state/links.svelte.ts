@@ -1,5 +1,6 @@
 import { createLocalStorageAdapter } from '../storage';
 import type { NoteLink } from '../types';
+import { newId, now } from './entity';
 
 const storage = createLocalStorageAdapter();
 
@@ -31,10 +32,10 @@ class LinkStore {
 		if (!this.canConnect(sourceNoteId, targetNoteId)) return null;
 
 		const link: NoteLink = {
-			id: crypto.randomUUID(),
+			id: newId(),
 			sourceNoteId,
 			targetNoteId,
-			createdAt: new Date().toISOString()
+			createdAt: now()
 		};
 		this.links.push(link);
 		this.persist();

@@ -1,5 +1,6 @@
 import { createLocalStorageAdapter } from '../storage';
 import type { Note } from '../types';
+import { newId, now } from './entity';
 
 const storage = createLocalStorageAdapter();
 
@@ -24,16 +25,16 @@ class NoteStore {
 	 * @returns The newly created note.
 	 */
 	create(templateId: string, workspaceId: string, x: number, y: number): Note {
-		const now = new Date().toISOString();
+		const timestamp = now();
 		const note: Note = {
-			id: crypto.randomUUID(),
+			id: newId(),
 			templateId,
 			workspaceId,
 			x,
 			y,
 			data: {},
-			createdAt: now,
-			updatedAt: now
+			createdAt: timestamp,
+			updatedAt: timestamp
 		};
 		this.notes.push(note);
 		this.persist();
@@ -52,7 +53,7 @@ class NoteStore {
 		if (!note) return;
 		note.x = x;
 		note.y = y;
-		note.updatedAt = new Date().toISOString();
+		note.updatedAt = now();
 		this.persist();
 	}
 
@@ -66,7 +67,7 @@ class NoteStore {
 		const note = this.notes.find((n) => n.id === id);
 		if (!note) return;
 		Object.assign(note.data, patch);
-		note.updatedAt = new Date().toISOString();
+		note.updatedAt = now();
 		this.persist();
 	}
 
