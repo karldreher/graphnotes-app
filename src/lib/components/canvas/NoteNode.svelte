@@ -6,7 +6,6 @@
 		useInternalNode,
 		useNodeConnections,
 		useSvelteFlow,
-		useViewport,
 		type Node,
 		type NodeProps
 	} from '@xyflow/svelte';
@@ -92,7 +91,6 @@
 	const targetConnections = useNodeConnections({ handleType: 'target' });
 	const sourceConnections = useNodeConnections({ handleType: 'source' });
 	const connection = useConnection();
-	const viewport = useViewport();
 	/**
 	 * This note's live measured size, for the whole-card hit test below.
 	 * `NodeProps.width`/`.height` (unlike `positionAbsoluteX`/`positionAbsoluteY`)
@@ -108,10 +106,11 @@
 	/**
 	 * Whether this note's whole card is the current, valid drop target of an
 	 * in-progress connection drag started on some other note — not just its
-	 * tiny handle dot. `connection.current.pointer` is container-relative
-	 * screen pixels (an `@xyflow/system` internal detail, not flow
-	 * coordinates), so it's converted through the current viewport pan/zoom
-	 * before being rectangle-tested against this node's own flow-space bounds.
+	 * tiny handle dot. `connection.current.to` is Svelte Flow's own
+	 * viewport-corrected flow-space position of the drag (unlike
+	 * `connection.current.pointer`, which stays in raw, container-relative
+	 * screen pixels), so it's rectangle-tested directly against this node's
+	 * own flow-space bounds with no manual conversion needed.
 	 * `fromHandle.type` decides which end of the eventual link `fromNode` is:
 	 * a drag can start from either this note's target or source dot (neither
 	 * sets `isConnectableStart={false}`), so when it started on a target
@@ -135,13 +134,11 @@
 			c.fromHandle.type === 'source' ? [c.fromNode.id, data.noteId] : [data.noteId, c.fromNode.id];
 		if (!linkStore.canConnect(sourceId, targetId)) return false;
 
-		const flowX = (c.pointer.x - viewport.current.x) / viewport.current.zoom;
-		const flowY = (c.pointer.y - viewport.current.y) / viewport.current.zoom;
 		return (
-			flowX >= positionAbsoluteX &&
-			flowX <= positionAbsoluteX + width &&
-			flowY >= positionAbsoluteY &&
-			flowY <= positionAbsoluteY + height
+			c.to.x >= positionAbsoluteX &&
+			c.to.x <= positionAbsoluteX + width &&
+			c.to.y >= positionAbsoluteY &&
+			c.to.y <= positionAbsoluteY + height
 		);
 	});
 
