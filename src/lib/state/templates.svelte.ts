@@ -2,6 +2,7 @@ import { createLocalStorageAdapter } from '../storage';
 import type { Template } from '../types';
 import { noteStore } from './notes.svelte';
 import { newId, now } from './entity';
+import { EntityStore } from './entityStore.svelte';
 
 const storage = createLocalStorageAdapter();
 
@@ -16,16 +17,22 @@ const DEFAULT_TEMPLATE_DEFINITION = '{\n  title: string\n  description: string\n
 
 /**
  * Reactive singleton owning the collection of user-defined templates.
- * Every mutating method persists the full collection via {@link storage}
- * immediately after applying the change. The built-in {@link DEFAULT_TEMPLATE_ID}
- * template is pinned: it always exists and can never be renamed, redefined, or deleted.
+ * Every mutating method persists the full collection immediately after
+ * applying the change. The built-in {@link DEFAULT_TEMPLATE_ID} template is
+ * pinned: it always exists and can never be renamed, redefined, or deleted.
  */
-class TemplateStore {
-	/** All templates, reactive via Svelte 5 runes. */
-	templates = $state<Template[]>(storage.loadTemplates());
+class TemplateStore extends EntityStore<Template> {
+	/**
+	 * All templates, reactive via Svelte 5 runes.
+	 * @returns The current collection of templates.
+	 */
+	get templates(): Template[] {
+		return this.items;
+	}
 
 	/** Seeds the built-in default template on construction if it's missing. */
 	constructor() {
+		super(storage.loadTemplates(), storage.saveTemplates);
 		this.ensureDefaultTemplate();
 	}
 
@@ -77,11 +84,10 @@ class TemplateStore {
 	 */
 	rename(id: string, name: string): void {
 		if (id === DEFAULT_TEMPLATE_ID) return;
-		const template = this.templates.find((t) => t.id === id);
-		if (!template) return;
-		template.name = name;
-		template.updatedAt = now();
-		this.persist();
+		this.updateById(id, (template) => {
+			template.name = name;
+			template.updatedAt = now();
+		});
 	}
 
 	/**
@@ -94,11 +100,10 @@ class TemplateStore {
 	 */
 	updateDefinition(id: string, definition: string): void {
 		if (id === DEFAULT_TEMPLATE_ID) return;
-		const template = this.templates.find((t) => t.id === id);
-		if (!template) return;
-		template.definition = definition;
-		template.updatedAt = now();
-		this.persist();
+		this.updateById(id, (template) => {
+			template.definition = definition;
+			template.updatedAt = now();
+		});
 	}
 
 	/**
@@ -107,7 +112,7 @@ class TemplateStore {
 	 * @returns The matching template, or `undefined` if none exists.
 	 */
 	get(id: string): Template | undefined {
-		return this.templates.find((t) => t.id === id);
+		return this.find(id);
 	}
 
 	/**
@@ -120,12 +125,7 @@ class TemplateStore {
 	remove(id: string): void {
 		if (id === DEFAULT_TEMPLATE_ID) return;
 		if (noteStore.notes.some((n) => n.templateId === id)) return;
-		this.templates = this.templates.filter((t) => t.id !== id);
-		this.persist();
-	}
-
-	private persist(): void {
-		storage.saveTemplates(this.templates);
+		this.removeById(id);
 	}
 }
 

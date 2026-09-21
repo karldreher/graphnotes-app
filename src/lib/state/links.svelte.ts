@@ -1,6 +1,7 @@
 import { createLocalStorageAdapter } from '../storage';
 import type { NoteLink } from '../types';
 import { newId, now } from './entity';
+import { EntityStore } from './entityStore.svelte';
 
 const storage = createLocalStorageAdapter();
 
@@ -9,13 +10,26 @@ const storage = createLocalStorageAdapter();
  * notes. Does not include `@mention`-derived links — those are computed on
  * the fly by `src/lib/templates/mentions.ts` and never stored here.
  */
-class LinkStore {
+class LinkStore extends EntityStore<NoteLink> {
 	/**
-	 * All manual note links, reactive via Svelte 5 runes. Self-links are dropped on
-	 * load: earlier builds let a note be dragged onto itself, so previously saved
-	 * data can still contain rows {@link connect} would reject today.
+	 * All manual note links, reactive via Svelte 5 runes.
+	 * @returns The current collection of manual links.
 	 */
-	links = $state<NoteLink[]>(storage.loadLinks().filter((l) => l.sourceNoteId !== l.targetNoteId));
+	get links(): NoteLink[] {
+		return this.items;
+	}
+
+	/**
+	 * Self-links are dropped on load: earlier builds let a note be dragged onto
+	 * itself, so previously saved data can still contain rows {@link connect}
+	 * would reject today.
+	 */
+	constructor() {
+		super(
+			storage.loadLinks().filter((l) => l.sourceNoteId !== l.targetNoteId),
+			storage.saveLinks
+		);
+	}
 
 	/**
 	 * Draws a new manual link from `sourceNoteId` to `targetNoteId` and returns it.
@@ -64,8 +78,7 @@ class LinkStore {
 	 * @returns Nothing.
 	 */
 	remove(id: string): void {
-		this.links = this.links.filter((l) => l.id !== id);
-		this.persist();
+		this.removeById(id);
 	}
 
 	/**
@@ -74,7 +87,7 @@ class LinkStore {
 	 * @returns Nothing.
 	 */
 	removeForNote(noteId: string): void {
-		this.links = this.links.filter((l) => l.sourceNoteId !== noteId && l.targetNoteId !== noteId);
+		this.items = this.items.filter((l) => l.sourceNoteId !== noteId && l.targetNoteId !== noteId);
 		this.persist();
 	}
 
@@ -89,14 +102,10 @@ class LinkStore {
 	removeForNotes(noteIds: string[]): void {
 		if (noteIds.length === 0) return;
 		const removed = new Set(noteIds);
-		this.links = this.links.filter(
+		this.items = this.items.filter(
 			(l) => !removed.has(l.sourceNoteId) && !removed.has(l.targetNoteId)
 		);
 		this.persist();
-	}
-
-	private persist(): void {
-		storage.saveLinks(this.links);
 	}
 }
 

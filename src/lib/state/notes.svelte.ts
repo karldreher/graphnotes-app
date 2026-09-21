@@ -1,20 +1,30 @@
 import { createLocalStorageAdapter } from '../storage';
 import type { Note } from '../types';
 import { newId, now } from './entity';
+import { EntityStore } from './entityStore.svelte';
 
 const storage = createLocalStorageAdapter();
 
 /**
  * Reactive singleton owning the collection of notes placed on the canvas.
- * Every mutating method persists the full collection via {@link storage}
- * immediately after applying the change.
+ * Every mutating method persists the full collection immediately after
+ * applying the change.
  */
-class NoteStore {
-	/** All notes, reactive via Svelte 5 runes. */
-	notes = $state<Note[]>(storage.loadNotes());
+class NoteStore extends EntityStore<Note> {
+	/**
+	 * All notes, reactive via Svelte 5 runes.
+	 * @returns The current collection of notes.
+	 */
+	get notes(): Note[] {
+		return this.items;
+	}
 
 	/** Id of the note currently in edit mode canvas-wide, or `null` if none is. Runtime UI state, not persisted. */
 	editingNoteId = $state<string | null>(null);
+
+	constructor() {
+		super(storage.loadNotes(), storage.saveNotes);
+	}
 
 	/**
 	 * Creates a new note of `templateId` at canvas position `(x, y)` and returns it.
@@ -49,12 +59,11 @@ class NoteStore {
 	 * @returns Nothing.
 	 */
 	move(id: string, x: number, y: number): void {
-		const note = this.notes.find((n) => n.id === id);
-		if (!note) return;
-		note.x = x;
-		note.y = y;
-		note.updatedAt = now();
-		this.persist();
+		this.updateById(id, (note) => {
+			note.x = x;
+			note.y = y;
+			note.updatedAt = now();
+		});
 	}
 
 	/**
@@ -64,11 +73,10 @@ class NoteStore {
 	 * @returns Nothing.
 	 */
 	updateData(id: string, patch: Note['data']): void {
-		const note = this.notes.find((n) => n.id === id);
-		if (!note) return;
-		Object.assign(note.data, patch);
-		note.updatedAt = now();
-		this.persist();
+		this.updateById(id, (note) => {
+			Object.assign(note.data, patch);
+			note.updatedAt = now();
+		});
 	}
 
 	/**
@@ -98,7 +106,7 @@ class NoteStore {
 	 * @returns The matching note, or `undefined` if none exists.
 	 */
 	get(id: string): Note | undefined {
-		return this.notes.find((n) => n.id === id);
+		return this.find(id);
 	}
 
 	/**
@@ -110,9 +118,8 @@ class NoteStore {
 	 * @returns Nothing.
 	 */
 	remove(id: string): void {
-		this.notes = this.notes.filter((n) => n.id !== id);
+		this.removeById(id);
 		this.stopEditing(id);
-		this.persist();
 	}
 
 	/**
@@ -128,7 +135,7 @@ class NoteStore {
 			this.notes.filter((n) => n.workspaceId === workspaceId).map((n) => n.id)
 		);
 		if (removedIds.size === 0) return;
-		this.notes = this.notes.filter((n) => !removedIds.has(n.id));
+		this.items = this.items.filter((n) => !removedIds.has(n.id));
 		if (this.editingNoteId !== null && removedIds.has(this.editingNoteId)) {
 			this.editingNoteId = null;
 		}
@@ -158,10 +165,6 @@ class NoteStore {
 			}
 		}
 		if (changed) this.persist();
-	}
-
-	private persist(): void {
-		storage.saveNotes(this.notes);
 	}
 }
 
