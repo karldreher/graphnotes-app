@@ -47,6 +47,12 @@ export interface TemplateValidationResult {
 
 const FIELD_LINE_PATTERN = /^(\w+)\s*:\s*(\w+)(\s*)$/;
 
+/** Max memoized definitions before the cache is cleared, so editing a definition keystroke-by-keystroke can't grow it without bound. */
+const PARSE_CACHE_LIMIT = 256;
+
+/** Memoized {@link parseTemplateDefinition} results, keyed by the raw definition source. */
+const parseCache = new Map<string, TemplateValidationResult>();
+
 /**
  * Validates and parses a Go-like struct `definition` string into
  * {@link TemplateField}s. The definition must be wrapped in `{ }` with one
@@ -55,10 +61,27 @@ const FIELD_LINE_PATTERN = /^(\w+)\s*:\s*(\w+)(\s*)$/;
  * present in the result, auto-prepended if the author didn't declare one; a
  * `links: links` field is likewise always present, auto-appended at the end
  * if missing, so every note gets a links summary regardless of template.
+ * Results are memoized by `definition`, so every note of a template shares one
+ * parse; callers must treat the returned object as read-only.
  * @param definition - Raw struct source from a {@link Template.definition}.
  * @returns The validation outcome: validity, errors, and parsed fields.
  */
 export function parseTemplateDefinition(definition: string): TemplateValidationResult {
+	let result = parseCache.get(definition);
+	if (!result) {
+		if (parseCache.size >= PARSE_CACHE_LIMIT) parseCache.clear();
+		result = parseUncached(definition);
+		parseCache.set(definition, result);
+	}
+	return result;
+}
+
+/**
+ * Does the actual work of {@link parseTemplateDefinition}, without memoization.
+ * @param definition - Raw struct source from a {@link Template.definition}.
+ * @returns The validation outcome: validity, errors, and parsed fields.
+ */
+function parseUncached(definition: string): TemplateValidationResult {
 	const errors: TemplateValidationError[] = [];
 	const fields: TemplateField[] = [];
 

@@ -95,7 +95,7 @@
 						{template.name}
 					</button>
 					{#if template.id !== DEFAULT_TEMPLATE_ID}
-						{@const inUse = noteStore.notes.some((n) => n.templateId === template.id)}
+						{@const inUse = noteStore.usedTemplateIds.has(template.id)}
 						<button
 							onclick={() => removeTemplate(template.id)}
 							disabled={inUse}

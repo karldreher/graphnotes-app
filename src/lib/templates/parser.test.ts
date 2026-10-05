@@ -99,4 +99,9 @@ describe('parseTemplateDefinition', () => {
 			{ name: 'links', type: 'links' }
 		]);
 	});
+
+	it('memoizes parses of the same definition', () => {
+		const definition = '{\n  body: markdown\n}';
+		expect(parseTemplateDefinition(definition)).toBe(parseTemplateDefinition(definition));
+	});
 });

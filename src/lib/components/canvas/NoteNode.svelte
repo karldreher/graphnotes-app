@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { getContext } from 'svelte';
 	import {
 		Handle,
 		Position,
@@ -14,7 +15,6 @@
 	import { templateStore } from '$lib/state/templates.svelte';
 	import { linkStore } from '$lib/state/links.svelte';
 	import { parseTemplateDefinition } from '$lib/templates/parser';
-	import { getLinkedNotes } from '$lib/templates/links';
 	import { slugifyTitle } from '$lib/templates/mentions';
 	import StringField from '$lib/components/fields/StringField.svelte';
 	import NumberField from '$lib/components/fields/NumberField.svelte';
@@ -23,7 +23,7 @@
 	import DateField from '$lib/components/fields/DateField.svelte';
 	import LinksField from '$lib/components/fields/LinksField.svelte';
 	import type { FieldValue } from '$lib/types';
-	import type { NoteNodeData } from './types';
+	import { LINKED_NOTES_CONTEXT, type LinkedNotesGetter, type NoteNodeData } from './types';
 
 	let { data, positionAbsoluteX, positionAbsoluteY }: NodeProps<Node<NoteNodeData>> = $props();
 
@@ -47,26 +47,21 @@
 	/** Whether the note's title field is set to a non-blank value, gating Enter-to-save. */
 	const hasTitle = $derived(((note?.data.title as string) ?? '').trim().length > 0);
 
+	/**
+	 * The board's shared linked-notes index, computed once per board by `CanvasBoard` (scoped to
+	 * its workspace, so same-titled notes in different workspaces never link) rather than per node.
+	 * `getContext` can only run during component init, which is where this line is.
+	 */
+	const getLinkedNotesIndex = getContext<LinkedNotesGetter>(LINKED_NOTES_CONTEXT);
+
 	/** This note's linked notes, reduced to what `LinksField` needs to render badges. */
 	const linkedNotes = $derived(
-		note
-			? getLinkedNotes({
-					noteId: data.noteId,
-					// Scoped to this node's workspace: deriveMentionLinks (used internally here) matches
-					// @mentions by title slug across whatever notes it's given, so leaving this
-					// unfiltered would let two same-titled notes in different workspaces falsely link.
-					notes: noteStore.notes.filter((n) => n.workspaceId === data.workspaceId),
-					templates: templateStore.templates,
-					// Unfiltered: note ids are globally-unique UUIDs, and a manual link can't reference
-					// a note outside this workspace anyway (see NoteLink's TSDoc invariant).
-					manualLinks: linkStore.links
-				}).map((linked) => ({
-					id: linked.id,
-					// `title` is guaranteed a string on every note (parseTemplateDefinition always
-					// includes a `title: string` field), the same narrowing deriveMentionLinks relies on.
-					slug: slugifyTitle(typeof linked.data.title === 'string' ? linked.data.title : '')
-				}))
-			: []
+		(getLinkedNotesIndex().get(data.noteId) ?? []).map((linked) => ({
+			id: linked.id,
+			// `title` is guaranteed a string on every note (parseTemplateDefinition always
+			// includes a `title: string` field), the same narrowing deriveMentionLinks relies on.
+			slug: slugifyTitle(typeof linked.data.title === 'string' ? linked.data.title : '')
+		}))
 	);
 
 	const { deleteElements, fitView } = useSvelteFlow();
@@ -131,18 +126,20 @@
 		const height = internalNode.current?.measured.height;
 		if (width == null || height == null) return false;
 
-		const [sourceId, targetId] =
-			c.fromHandle.type === 'source' ? [c.fromNode.id, data.noteId] : [data.noteId, c.fromNode.id];
-		if (!linkStore.canConnect(sourceId, targetId)) return false;
-
 		const flowX = (c.pointer.x - viewport.current.x) / viewport.current.zoom;
 		const flowY = (c.pointer.y - viewport.current.y) / viewport.current.zoom;
-		return (
+		const overCard =
 			flowX >= positionAbsoluteX &&
 			flowX <= positionAbsoluteX + width &&
 			flowY >= positionAbsoluteY &&
-			flowY <= positionAbsoluteY + height
-		);
+			flowY <= positionAbsoluteY + height;
+		// The pointer is over at most a card or two, so checking the link rules only after the cheap
+		// rect test keeps this per-pointermove work off every other node on the canvas.
+		if (!overCard) return false;
+
+		const [sourceId, targetId] =
+			c.fromHandle.type === 'source' ? [c.fromNode.id, data.noteId] : [data.noteId, c.fromNode.id];
+		return linkStore.canConnect(sourceId, targetId);
 	});
 
 	/**
