@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getLinkedNotes } from './links';
+import { buildLinkedNotesIndex, getLinkedNotes } from './links';
 import type { Note, NoteLink, Template } from '../types';
 
 const template = (id: string, definition: string): Template => ({
@@ -110,5 +110,29 @@ describe('getLinkedNotes', () => {
 		const resultB = getLinkedNotes({ noteId: 'b', notes, templates, manualLinks: links });
 		expect(resultA.map((n) => n.id)).toEqual(['b']);
 		expect(resultB.map((n) => n.id)).toEqual(['a']);
+	});
+});
+
+describe('buildLinkedNotesIndex', () => {
+	const templates = [template('tpl', '{\n  title: string\n  body: markdown\n}')];
+
+	it('indexes every note in one pass, matching getLinkedNotes', () => {
+		const notes = [
+			note('a', 'tpl', { title: 'Alpha', body: 'see @charlie' }),
+			note('b', 'tpl', { title: 'Bravo', body: '' }),
+			note('c', 'tpl', { title: 'Charlie', body: '' })
+		];
+		const manualLinks = [manualLink('l1', 'b', 'a')];
+		const index = buildLinkedNotesIndex({ notes, templates, manualLinks });
+		for (const n of notes) {
+			const expected = getLinkedNotes({ noteId: n.id, notes, templates, manualLinks });
+			expect(index.get(n.id) ?? []).toEqual(expected);
+		}
+		expect(index.get('a')?.map((n) => n.id)).toEqual(['b', 'c']);
+	});
+
+	it('omits notes with no links', () => {
+		const notes = [note('a', 'tpl', { title: 'A', body: '' })];
+		expect(buildLinkedNotesIndex({ notes, templates, manualLinks: [] }).has('a')).toBe(false);
 	});
 });

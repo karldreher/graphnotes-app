@@ -4,6 +4,16 @@ import type { NoteLink } from '../types';
 const storage = createLocalStorageAdapter();
 
 /**
+ * Builds the direction-sensitive key identifying a link by its endpoints.
+ * @param sourceNoteId - The {@link Note.id} the link starts from.
+ * @param targetNoteId - The {@link Note.id} the link points to.
+ * @returns A key unique per ordered (source, target) pair.
+ */
+function pairKey(sourceNoteId: string, targetNoteId: string): string {
+	return `${sourceNoteId}->${targetNoteId}`;
+}
+
+/**
  * Reactive singleton owning manually drawn, persisted connections between
  * notes. Does not include `@mention`-derived links — those are computed on
  * the fly by `src/lib/templates/mentions.ts` and never stored here.
@@ -15,6 +25,11 @@ class LinkStore {
 	 * data can still contain rows {@link connect} would reject today.
 	 */
 	links = $state<NoteLink[]>(storage.loadLinks().filter((l) => l.sourceNoteId !== l.targetNoteId));
+
+	/** Keys of every existing link's endpoints, rebuilt only when {@link links} changes, so {@link canConnect} is O(1). */
+	private connectedPairs = $derived(
+		new Set(this.links.map((l) => pairKey(l.sourceNoteId, l.targetNoteId)))
+	);
 
 	/**
 	 * Draws a new manual link from `sourceNoteId` to `targetNoteId` and returns it.
@@ -52,9 +67,7 @@ class LinkStore {
 	 */
 	canConnect(sourceNoteId: string, targetNoteId: string): boolean {
 		if (sourceNoteId === targetNoteId) return false;
-		return !this.links.some(
-			(l) => l.sourceNoteId === sourceNoteId && l.targetNoteId === targetNoteId
-		);
+		return !this.connectedPairs.has(pairKey(sourceNoteId, targetNoteId));
 	}
 
 	/**
@@ -68,20 +81,23 @@ class LinkStore {
 	}
 
 	/**
-	 * Removes every manual link touching `noteId`, used when a note is deleted.
-	 * @param noteId - The {@link Note.id} whose links should be removed.
+	 * Removes every manual link whose endpoints match one of `edges`, in one
+	 * pass and one persist. Svelte Flow reports deleted edges by endpoints
+	 * rather than by link id.
+	 * @param edges - Deleted edges' `source` / `target` note ids.
 	 * @returns Nothing.
 	 */
-	removeForNote(noteId: string): void {
-		this.links = this.links.filter((l) => l.sourceNoteId !== noteId && l.targetNoteId !== noteId);
+	removeByEndpoints(edges: { source: string; target: string }[]): void {
+		if (edges.length === 0) return;
+		const doomed = new Set(edges.map((e) => pairKey(e.source, e.target)));
+		this.links = this.links.filter((l) => !doomed.has(pairKey(l.sourceNoteId, l.targetNoteId)));
 		this.persist();
 	}
 
 	/**
-	 * Removes every manual link touching any note in `noteIds` in one batch — a
-	 * plural counterpart to {@link removeForNote} used when a workspace is
-	 * deleted and all its notes are removed together, so this persists once
-	 * instead of once per note.
+	 * Removes every manual link touching any note in `noteIds` in one batch, so
+	 * deleting several notes (or a whole workspace) persists once instead of
+	 * once per note.
 	 * @param noteIds - The {@link Note.id}s whose links should all be removed.
 	 * @returns Nothing.
 	 */

@@ -145,4 +145,48 @@ describe('NoteStore', () => {
 		noteStore.backfillMissingWorkspaceId('ws-default');
 		expect(noteStore.get(note.id)?.workspaceId).toBe('ws-1');
 	});
+
+	it('removes several notes at once and exits edit mode if one held it', () => {
+		const a = noteStore.create('tpl-1', 'ws-1', 0, 0);
+		const b = noteStore.create('tpl-1', 'ws-1', 0, 0);
+		const c = noteStore.create('tpl-1', 'ws-1', 0, 0);
+		noteStore.startEditing(b.id);
+		noteStore.removeMany([a.id, b.id]);
+		expect(noteStore.notes.map((n) => n.id)).toEqual([c.id]);
+		expect(noteStore.editingNoteId).toBeNull();
+		expect(noteStore.get(a.id)).toBeUndefined();
+	});
+
+	it('returns the ids removed with a workspace', () => {
+		const a = noteStore.create('tpl-1', 'ws-1', 0, 0);
+		noteStore.create('tpl-1', 'ws-2', 0, 0);
+		expect(noteStore.removeForWorkspace('ws-1')).toEqual([a.id]);
+		expect(noteStore.notes).toHaveLength(1);
+	});
+
+	it('tracks which templates are in use', () => {
+		const note = noteStore.create('tpl-1', 'ws-1', 0, 0);
+		expect(noteStore.usedTemplateIds.has('tpl-1')).toBe(true);
+		noteStore.remove(note.id);
+		expect(noteStore.usedTemplateIds.has('tpl-1')).toBe(false);
+	});
+
+	it('coalesces rapid field edits into one trailing save', () => {
+		vi.useFakeTimers();
+		try {
+			const note = noteStore.create('tpl-1', 'ws-1', 0, 0);
+			const setItem = vi.spyOn(localStorage, 'setItem');
+			noteStore.updateData(note.id, { title: 'a' });
+			noteStore.updateData(note.id, { title: 'ab' });
+			noteStore.updateData(note.id, { title: 'abc' });
+			expect(setItem).not.toHaveBeenCalled();
+			vi.advanceTimersByTime(300);
+			expect(setItem).toHaveBeenCalledTimes(1);
+			expect(JSON.parse(localStorage.getItem('graphnotes:v1:notes') ?? '[]')[0].data.title).toBe(
+				'abc'
+			);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
 });

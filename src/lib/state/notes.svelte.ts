@@ -3,6 +3,9 @@ import type { Note } from '../types';
 
 const storage = createLocalStorageAdapter();
 
+/** Quiet period before a burst of field edits / moves is written to storage. */
+const SAVE_DEBOUNCE_MS = 300;
+
 /**
  * Reactive singleton owning the collection of notes placed on the canvas.
  * Every mutating method persists the full collection via {@link storage}
@@ -11,6 +14,15 @@ const storage = createLocalStorageAdapter();
 class NoteStore {
 	/** All notes, reactive via Svelte 5 runes. */
 	notes = $state<Note[]>(storage.loadNotes());
+
+	/** Notes indexed by id, rebuilt only when the collection's membership changes. */
+	private byId = $derived(new Map(this.notes.map((n) => [n.id, n])));
+
+	/** Ids of every template at least one note references, rebuilt only when the collection changes. */
+	usedTemplateIds = $derived(new Set(this.notes.map((n) => n.templateId)));
+
+	/** Pending debounced-save timer, or `null` when nothing is waiting to be saved. */
+	private saveTimer: ReturnType<typeof setTimeout> | null = null;
 
 	/** Id of the note currently in edit mode canvas-wide, or `null` if none is. Runtime UI state, not persisted. */
 	editingNoteId = $state<string | null>(null);
@@ -48,12 +60,12 @@ class NoteStore {
 	 * @returns Nothing.
 	 */
 	move(id: string, x: number, y: number): void {
-		const note = this.notes.find((n) => n.id === id);
+		const note = this.byId.get(id);
 		if (!note) return;
 		note.x = x;
 		note.y = y;
 		note.updatedAt = new Date().toISOString();
-		this.persist();
+		this.persistSoon();
 	}
 
 	/**
@@ -63,11 +75,11 @@ class NoteStore {
 	 * @returns Nothing.
 	 */
 	updateData(id: string, patch: Note['data']): void {
-		const note = this.notes.find((n) => n.id === id);
+		const note = this.byId.get(id);
 		if (!note) return;
 		Object.assign(note.data, patch);
 		note.updatedAt = new Date().toISOString();
-		this.persist();
+		this.persistSoon();
 	}
 
 	/**
@@ -97,41 +109,46 @@ class NoteStore {
 	 * @returns The matching note, or `undefined` if none exists.
 	 */
 	get(id: string): Note | undefined {
-		return this.notes.find((n) => n.id === id);
+		return this.byId.get(id);
 	}
 
 	/**
-	 * Deletes a note by id. Also exits edit mode if the deleted note held it —
-	 * otherwise `editingNoteId` would keep pointing at a note that no longer
-	 * exists, permanently blocking every other note's Edit button (see
-	 * `editingBlocked` in `NoteNode.svelte`) until the page is reloaded.
+	 * Deletes a note by id. See {@link removeMany}.
 	 * @param id - The {@link Note.id} to delete.
 	 * @returns Nothing.
 	 */
 	remove(id: string): void {
-		this.notes = this.notes.filter((n) => n.id !== id);
-		this.stopEditing(id);
+		this.removeMany([id]);
+	}
+
+	/**
+	 * Deletes every note in `ids` in one pass and one persist. Also exits edit
+	 * mode if a deleted note held it — otherwise `editingNoteId` would keep
+	 * pointing at a note that no longer exists, permanently blocking every other
+	 * note's Edit button (see `editingBlocked` in `NoteNode.svelte`) until the
+	 * page is reloaded. Link cleanup is the caller's responsibility.
+	 * @param ids - The {@link Note.id}s to delete; unknown ids are ignored.
+	 * @returns Nothing.
+	 */
+	removeMany(ids: string[]): void {
+		if (ids.length === 0) return;
+		const removed = new Set(ids);
+		this.notes = this.notes.filter((n) => !removed.has(n.id));
+		if (this.editingNoteId !== null && removed.has(this.editingNoteId)) this.editingNoteId = null;
 		this.persist();
 	}
 
 	/**
-	 * Deletes every note belonging to `workspaceId` in one batch, exiting edit
-	 * mode if the note that held it is among them. Used when a workspace is
-	 * deleted; link cleanup is the caller's responsibility (see
-	 * `WorkspaceStore.remove`, which also calls `linkStore.removeForNotes`).
+	 * Deletes every note belonging to `workspaceId` in one batch. Used when a
+	 * workspace is deleted; link cleanup is the caller's responsibility, using
+	 * the returned ids (see `WorkspaceStore.remove`).
 	 * @param workspaceId - The {@link Workspace.id} whose notes should all be deleted.
-	 * @returns Nothing.
+	 * @returns The ids of the notes that were deleted.
 	 */
-	removeForWorkspace(workspaceId: string): void {
-		const removedIds = new Set(
-			this.notes.filter((n) => n.workspaceId === workspaceId).map((n) => n.id)
-		);
-		if (removedIds.size === 0) return;
-		this.notes = this.notes.filter((n) => !removedIds.has(n.id));
-		if (this.editingNoteId !== null && removedIds.has(this.editingNoteId)) {
-			this.editingNoteId = null;
-		}
-		this.persist();
+	removeForWorkspace(workspaceId: string): string[] {
+		const removedIds = this.notes.filter((n) => n.workspaceId === workspaceId).map((n) => n.id);
+		this.removeMany(removedIds);
+		return removedIds;
 	}
 
 	/**
@@ -159,8 +176,39 @@ class NoteStore {
 		if (changed) this.persist();
 	}
 
+	/**
+	 * Registers listeners that flush any pending debounced save when the page is
+	 * hidden or unloaded, so a trailing {@link persistSoon} is never lost.
+	 */
+	constructor() {
+		if (typeof window === 'undefined') return;
+		const flush = () => {
+			if (this.saveTimer !== null) this.persist();
+		};
+		window.addEventListener('pagehide', flush);
+		document.addEventListener('visibilitychange', () => {
+			if (document.visibilityState === 'hidden') flush();
+		});
+	}
+
+	/**
+	 * Saves the full collection now, cancelling any pending {@link persistSoon}.
+	 * @returns Nothing.
+	 */
 	private persist(): void {
+		if (this.saveTimer !== null) clearTimeout(this.saveTimer);
+		this.saveTimer = null;
 		storage.saveNotes(this.notes);
+	}
+
+	/**
+	 * Schedules a save after {@link SAVE_DEBOUNCE_MS} of quiet, coalescing a burst
+	 * of per-keystroke / per-drag-frame edits into one full-collection serialization.
+	 * @returns Nothing.
+	 */
+	private persistSoon(): void {
+		if (this.saveTimer !== null) clearTimeout(this.saveTimer);
+		this.saveTimer = setTimeout(() => this.persist(), SAVE_DEBOUNCE_MS);
 	}
 }
 

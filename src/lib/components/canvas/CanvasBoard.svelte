@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { setContext, untrack } from 'svelte';
 	import {
 		Background,
 		Controls,
@@ -16,10 +16,11 @@
 	import { templateStore } from '$lib/state/templates.svelte';
 	import { linkStore } from '$lib/state/links.svelte';
 	import { deriveMentionLinks } from '$lib/templates/mentions';
+	import { buildLinkedNotesIndex } from '$lib/templates/links';
 	import type { NoteLink } from '$lib/types';
 	import NoteNode from './NoteNode.svelte';
 	import DeletableEdge from './DeletableEdge.svelte';
-	import type { NoteNodeData } from './types';
+	import { LINKED_NOTES_CONTEXT, type LinkedNotesGetter, type NoteNodeData } from './types';
 
 	/** Props for the canvas board. */
 	interface Props {
@@ -78,43 +79,64 @@
 		};
 	}
 
-	/**
-	 * This board's notes, scoped to {@link workspaceId}. `CanvasBoard` fully remounts on workspace
-	 * switch (see the `{#key}` block in `+page.svelte`), so it's safe to read this once here and
-	 * re-derive it inside the mention-edges effect below rather than making it itself reactive.
-	 * @returns This board's notes, filtered to its workspace.
-	 */
-	function workspaceNotes() {
-		return noteStore.notes.filter((n) => n.workspaceId === workspaceId);
-	}
+	/** This board's notes, scoped to {@link workspaceId}. */
+	const workspaceNotes = $derived(noteStore.notes.filter((n) => n.workspaceId === workspaceId));
 
-	const initialNotes = workspaceNotes();
-	const initialNoteIds = new Set(initialNotes.map((n) => n.id));
+	/** `@mention` links among this board's notes. Scoped so same-titled notes in different workspaces never link. */
+	const mentionLinks = $derived(deriveMentionLinks(workspaceNotes, templateStore.templates));
+
+	/**
+	 * Every note's linked notes, built once here from the shared {@link mentionLinks} and read by
+	 * each {@link NoteNode} via context, instead of each node re-deriving all links itself.
+	 * Manual links are unfiltered: note ids are globally-unique UUIDs, and a manual link can't
+	 * reference a note outside this workspace (see NoteLink's TSDoc invariant).
+	 */
+	const linkedNotesIndex = $derived(
+		buildLinkedNotesIndex({
+			notes: workspaceNotes,
+			templates: templateStore.templates,
+			manualLinks: linkStore.links,
+			mentionLinks
+		})
+	);
+	setContext<LinkedNotesGetter>(LINKED_NOTES_CONTEXT, () => linkedNotesIndex);
+
+	// svelte-ignore state_referenced_locally -- the three seeds below deliberately snapshot this
+	// board's notes/mentions once at mount: `nodes` and `edges` are Svelte Flow's `bind:` state, which
+	// it owns from then on (the effect below re-syncs only mention edges). The board fully remounts on
+	// workspace switch (see the `{#key}` block in `+page.svelte`), so the snapshot never goes stale.
 	// Both endpoints of a manual link share a workspace by construction (see NoteLink's TSDoc),
 	// so checking only sourceNoteId is sufficient to scope this board's links.
+	const initialNoteIds = new Set(workspaceNotes.map((n) => n.id));
 	const initialLinks = linkStore.links.filter((l) => initialNoteIds.has(l.sourceNoteId));
 
-	let nodes = $state.raw<Node<NoteNodeData>[]>(initialNotes.map(noteToFlowNode));
+	// svelte-ignore state_referenced_locally -- same one-time snapshot as above.
+	let nodes = $state.raw<Node<NoteNodeData>[]>(workspaceNotes.map(noteToFlowNode));
+	// svelte-ignore state_referenced_locally -- same one-time snapshot as above.
 	let edges = $state.raw<Edge[]>([
 		...initialLinks.map(manualLinkToEdge),
-		...deriveMentionLinks(initialNotes, templateStore.templates).map(mentionLinkToEdge)
+		...mentionLinks.map(mentionLinkToEdge)
 	]);
 
 	/**
-	 * Keeps `@mention`-derived edges (id-prefixed `mention:`) in sync as note content changes,
-	 * without touching manually connected edges that Svelte Flow itself owns via `bind:edges`.
-	 * The `edges` read below is wrapped in `untrack` deliberately: this effect both reads and
-	 * writes `edges`, and without `untrack` that read would make `edges` one of the effect's own
-	 * dependencies — every write would then re-trigger the effect on itself, an infinite loop
-	 * (`effect_update_depth_exceeded`). `untrack` takes a one-off snapshot instead, so only real
-	 * changes to `noteStore.notes` / `templateStore.templates` re-run this effect. Notes are
-	 * re-filtered to this board's workspace on every run, not just at initial seed, so a note
-	 * changing in another (unmounted) workspace can never widen this board's mention matches.
+	 * Identity of the current mention-edge set. `mentionLinks` is a fresh array on every note
+	 * edit (each keystroke), but the edge set rarely changes; comparing this string instead lets
+	 * the effect below skip rebuilding every edge (and Svelte Flow re-diffing them) per keystroke.
+	 */
+	const mentionEdgeKey = $derived(mentionLinks.map((link) => link.id).join('\n'));
+
+	/**
+	 * Keeps `@mention`-derived edges (id-prefixed `mention:`) in sync when the mention set
+	 * changes, without touching manually connected edges that Svelte Flow itself owns via
+	 * `bind:edges`. `edges` and `mentionLinks` are read inside `untrack` deliberately: this
+	 * effect both reads and writes `edges`, and tracking that read would make `edges` one of its
+	 * own dependencies — every write would re-trigger it, an infinite loop
+	 * (`effect_update_depth_exceeded`); `mentionLinks` is covered by `mentionEdgeKey`, which only
+	 * changes when the edge set does.
 	 */
 	$effect(() => {
-		const freshMentionEdges = deriveMentionLinks(workspaceNotes(), templateStore.templates).map(
-			mentionLinkToEdge
-		);
+		void mentionEdgeKey;
+		const freshMentionEdges = untrack(() => mentionLinks).map(mentionLinkToEdge);
 		const manual = untrack(() => edges).filter((edge) => !edge.id.startsWith('mention:'));
 		edges = [...manual, ...freshMentionEdges];
 	});
@@ -175,7 +197,7 @@
 		event.preventDefault();
 		createdNoteIds = createdNoteIds.slice(0, -1);
 		noteStore.remove(id);
-		linkStore.removeForNote(id);
+		linkStore.removeForNotes([id]);
 		nodes = nodes.filter((node) => node.id !== id);
 		edges = edges.filter((edge) => edge.source !== id && edge.target !== id);
 	}
@@ -271,18 +293,13 @@
 	 * @returns Nothing.
 	 */
 	function handleDelete(deleted: { nodes: Node[]; edges: Edge[] }): void {
-		for (const node of deleted.nodes) {
-			noteStore.remove(node.id);
-			linkStore.removeForNote(node.id);
-			// Keep the undo stack accurate: a note deleted this way is no longer there to undo.
-			createdNoteIds = createdNoteIds.filter((id) => id !== node.id);
-		}
-		for (const edge of deleted.edges) {
-			const match = linkStore.links.find(
-				(link) => link.sourceNoteId === edge.source && link.targetNoteId === edge.target
-			);
-			if (match) linkStore.remove(match.id);
-		}
+		const deletedIds = deleted.nodes.map((node) => node.id);
+		noteStore.removeMany(deletedIds);
+		linkStore.removeForNotes(deletedIds);
+		linkStore.removeByEndpoints(deleted.edges);
+		// Keep the undo stack accurate: a note deleted this way is no longer there to undo.
+		const gone = new Set(deletedIds);
+		createdNoteIds = createdNoteIds.filter((id) => !gone.has(id));
 	}
 </script>
 

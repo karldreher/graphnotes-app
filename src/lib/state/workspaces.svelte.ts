@@ -118,12 +118,8 @@ class WorkspaceStore {
 		const index = this.workspaces.findIndex((w) => w.id === id);
 		if (index === -1) return;
 
-		// Captured before removeForWorkspace mutates noteStore.notes out from under this.
-		const removedNoteIds = noteStore.notes.filter((n) => n.workspaceId === id).map((n) => n.id);
-
 		this.workspaces = this.workspaces.filter((w) => w.id !== id);
-		noteStore.removeForWorkspace(id);
-		linkStore.removeForNotes(removedNoteIds);
+		linkStore.removeForNotes(noteStore.removeForWorkspace(id));
 		this.persistWorkspaces();
 
 		if (this.activeId === id) {

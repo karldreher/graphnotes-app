@@ -23,6 +23,9 @@ class TemplateStore {
 	/** All templates, reactive via Svelte 5 runes. */
 	templates = $state<Template[]>(storage.loadTemplates());
 
+	/** Templates indexed by id, rebuilt only when the collection's membership changes. */
+	private byId = $derived(new Map(this.templates.map((t) => [t.id, t])));
+
 	/** Seeds the built-in default template on construction if it's missing. */
 	constructor() {
 		this.ensureDefaultTemplate();
@@ -76,7 +79,7 @@ class TemplateStore {
 	 */
 	rename(id: string, name: string): void {
 		if (id === DEFAULT_TEMPLATE_ID) return;
-		const template = this.templates.find((t) => t.id === id);
+		const template = this.byId.get(id);
 		if (!template) return;
 		template.name = name;
 		template.updatedAt = new Date().toISOString();
@@ -93,7 +96,7 @@ class TemplateStore {
 	 */
 	updateDefinition(id: string, definition: string): void {
 		if (id === DEFAULT_TEMPLATE_ID) return;
-		const template = this.templates.find((t) => t.id === id);
+		const template = this.byId.get(id);
 		if (!template) return;
 		template.definition = definition;
 		template.updatedAt = new Date().toISOString();
@@ -106,7 +109,7 @@ class TemplateStore {
 	 * @returns The matching template, or `undefined` if none exists.
 	 */
 	get(id: string): Template | undefined {
-		return this.templates.find((t) => t.id === id);
+		return this.byId.get(id);
 	}
 
 	/**
@@ -118,7 +121,7 @@ class TemplateStore {
 	 */
 	remove(id: string): void {
 		if (id === DEFAULT_TEMPLATE_ID) return;
-		if (noteStore.notes.some((n) => n.templateId === id)) return;
+		if (noteStore.usedTemplateIds.has(id)) return;
 		this.templates = this.templates.filter((t) => t.id !== id);
 		this.persist();
 	}

@@ -66,7 +66,7 @@ describe('LinkStore', () => {
 		linkStore.connect('a', 'b');
 		linkStore.connect('b', 'c');
 		linkStore.connect('c', 'd');
-		linkStore.removeForNote('b');
+		linkStore.removeForNotes(['b']);
 		expect(linkStore.links).toEqual([
 			expect.objectContaining({ sourceNoteId: 'c', targetNoteId: 'd' })
 		]);
@@ -93,5 +93,16 @@ describe('LinkStore', () => {
 		linkStore.connect('a', 'b');
 		linkStore.removeForNotes([]);
 		expect(linkStore.links).toHaveLength(1);
+	});
+
+	it('removes links by endpoints, only in the matching direction', () => {
+		linkStore.connect('a', 'b');
+		linkStore.connect('b', 'a');
+		linkStore.removeByEndpoints([{ source: 'a', target: 'b' }]);
+		expect(linkStore.links).toEqual([
+			expect.objectContaining({ sourceNoteId: 'b', targetNoteId: 'a' })
+		]);
+		expect(linkStore.canConnect('a', 'b')).toBe(true);
+		expect(linkStore.canConnect('b', 'a')).toBe(false);
 	});
 });
