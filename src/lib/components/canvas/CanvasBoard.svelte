@@ -276,8 +276,7 @@
 			connectionState.fromHandle.type === 'source'
 				? [connectionState.fromNode.id, target.id]
 				: [target.id, connectionState.fromNode.id];
-		if (!linkStore.canConnect(sourceId, targetId)) return;
-
+		// connect() applies the same canConnect rules and returns null when they refuse.
 		const link = linkStore.connect(sourceId, targetId);
 		if (link) edges = [...edges, manualLinkToEdge(link)];
 	};

@@ -56,12 +56,6 @@ describe('LinkStore', () => {
 		expect(reloaded.links).toEqual([expect.objectContaining({ id: '2' })]);
 	});
 
-	it('removes a link by id', () => {
-		const link = linkStore.connect('a', 'b')!;
-		linkStore.remove(link.id);
-		expect(linkStore.links).toEqual([]);
-	});
-
 	it('removes every link touching a given note', () => {
 		linkStore.connect('a', 'b');
 		linkStore.connect('b', 'c');

@@ -71,16 +71,6 @@ class LinkStore {
 	}
 
 	/**
-	 * Removes a manual link by id.
-	 * @param id - The {@link NoteLink.id} to remove.
-	 * @returns Nothing.
-	 */
-	remove(id: string): void {
-		this.links = this.links.filter((l) => l.id !== id);
-		this.persist();
-	}
-
-	/**
 	 * Removes every manual link whose endpoints match one of `edges`, in one
 	 * pass and one persist. Svelte Flow reports deleted edges by endpoints
 	 * rather than by link id.
