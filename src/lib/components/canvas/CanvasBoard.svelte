@@ -351,12 +351,6 @@
 					{template.name}
 				</button>
 			{/each}
-			{#if templateStore.templates.length === 0}
-				<p class="px-2 py-2 text-xs text-slate-400">
-					No templates yet. Create one in the <a href="/templates" class="underline">Templates</a>
-					tab.
-				</p>
-			{/if}
 		</div>
 	{/if}
 </div>
