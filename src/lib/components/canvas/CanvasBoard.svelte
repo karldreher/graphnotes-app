@@ -92,12 +92,7 @@
 	 * reference a note outside this workspace (see NoteLink's TSDoc invariant).
 	 */
 	const linkedNotesIndex = $derived(
-		buildLinkedNotesIndex({
-			notes: workspaceNotes,
-			templates: templateStore.templates,
-			manualLinks: linkStore.links,
-			mentionLinks
-		})
+		buildLinkedNotesIndex(workspaceNotes, [...linkStore.links, ...mentionLinks])
 	);
 	setContext<LinkedNotesGetter>(LINKED_NOTES_CONTEXT, () => linkedNotesIndex);
 
