@@ -78,12 +78,7 @@ class TemplateStore {
 	 * @returns Nothing.
 	 */
 	rename(id: string, name: string): void {
-		if (id === DEFAULT_TEMPLATE_ID) return;
-		const template = this.byId.get(id);
-		if (!template) return;
-		template.name = name;
-		template.updatedAt = new Date().toISOString();
-		this.persist();
+		this.update(id, { name });
 	}
 
 	/**
@@ -95,11 +90,21 @@ class TemplateStore {
 	 * @returns Nothing.
 	 */
 	updateDefinition(id: string, definition: string): void {
-		if (id === DEFAULT_TEMPLATE_ID) return;
+		this.update(id, { definition });
+	}
+
+	/**
+	 * Applies an edit to a template and stamps `updatedAt`. Shared guard for
+	 * {@link rename} and {@link updateDefinition}: no-op for an unknown id or the
+	 * pinned {@link DEFAULT_TEMPLATE_ID} template.
+	 * @param id - The {@link Template.id} to edit.
+	 * @param patch - The editable fields to overwrite.
+	 * @returns Nothing.
+	 */
+	private update(id: string, patch: Partial<Pick<Template, 'name' | 'definition'>>): void {
 		const template = this.byId.get(id);
-		if (!template) return;
-		template.definition = definition;
-		template.updatedAt = new Date().toISOString();
+		if (!template || id === DEFAULT_TEMPLATE_ID) return;
+		Object.assign(template, patch, { updatedAt: new Date().toISOString() });
 		this.persist();
 	}
 
