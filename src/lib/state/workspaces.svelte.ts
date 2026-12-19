@@ -36,38 +36,28 @@ class WorkspaceStore {
 	activeId = $state<string>('');
 
 	/**
-	 * Seeds the "Default" workspace if none exist, resolves the initial active
-	 * id, and backfills legacy notes that predate the `workspaceId` field.
+	 * Seeds the "Default" workspace on a fresh install (this store never lets the
+	 * list become empty afterward), activates the persisted workspace or the first
+	 * one if that id is stale, and backfills legacy notes that predate
+	 * `workspaceId`.
 	 */
 	constructor() {
-		this.ensureDefaultWorkspace();
-		this.activeId = this.resolveInitialActiveId();
+		if (this.workspaces.length === 0) {
+			this.workspaces.push({ id: DEFAULT_WORKSPACE_ID, name: DEFAULT_WORKSPACE_NAME });
+			this.persistWorkspaces();
+		}
+		const saved = storage.loadActiveWorkspaceId();
+		this.activeId = saved !== null && this.indexOf(saved) !== -1 ? saved : this.workspaces[0].id;
 		noteStore.backfillMissingWorkspaceId(DEFAULT_WORKSPACE_ID);
 	}
 
 	/**
-	 * Seeds a single {@link DEFAULT_WORKSPACE_ID} workspace if the persisted
-	 * collection is empty. Only ever relevant on a fresh install or for data
-	 * saved before workspaces existed — this store never lets the list become
-	 * empty again afterward.
-	 * @returns Nothing.
+	 * Finds a workspace's position in the tab order.
+	 * @param id - The {@link Workspace.id} to look up.
+	 * @returns Its index in {@link workspaces}, or `-1` if it doesn't exist.
 	 */
-	private ensureDefaultWorkspace(): void {
-		if (this.workspaces.length > 0) return;
-		this.workspaces.push({ id: DEFAULT_WORKSPACE_ID, name: DEFAULT_WORKSPACE_NAME });
-		this.persistWorkspaces();
-	}
-
-	/**
-	 * Resolves which workspace should be active on load: the persisted active
-	 * id if it still refers to an existing workspace, otherwise the first
-	 * workspace (covering a stale id left over from a deleted workspace).
-	 * @returns The {@link Workspace.id} to activate.
-	 */
-	private resolveInitialActiveId(): string {
-		const saved = storage.loadActiveWorkspaceId();
-		if (saved && this.workspaces.some((w) => w.id === saved)) return saved;
-		return this.workspaces[0].id;
+	private indexOf(id: string): number {
+		return this.workspaces.findIndex((w) => w.id === id);
 	}
 
 	/**
@@ -114,11 +104,10 @@ class WorkspaceStore {
 	 * @returns Nothing.
 	 */
 	remove(id: string): void {
-		if (this.workspaces.length <= 1) return;
-		const index = this.workspaces.findIndex((w) => w.id === id);
-		if (index === -1) return;
+		const index = this.indexOf(id);
+		if (index === -1 || this.workspaces.length <= 1) return;
 
-		this.workspaces = this.workspaces.filter((w) => w.id !== id);
+		this.workspaces.splice(index, 1);
 		linkStore.removeForNotes(noteStore.removeForWorkspace(id));
 		this.persistWorkspaces();
 
@@ -137,12 +126,9 @@ class WorkspaceStore {
 	 * @returns Nothing.
 	 */
 	reorder(id: string, toIndex: number): void {
-		const fromIndex = this.workspaces.findIndex((w) => w.id === id);
+		const fromIndex = this.indexOf(id);
 		if (fromIndex === -1 || fromIndex === toIndex) return;
-		const updated = [...this.workspaces];
-		const [moved] = updated.splice(fromIndex, 1);
-		updated.splice(toIndex, 0, moved);
-		this.workspaces = updated;
+		this.workspaces.splice(toIndex, 0, ...this.workspaces.splice(fromIndex, 1));
 		this.persistWorkspaces();
 	}
 
@@ -152,7 +138,7 @@ class WorkspaceStore {
 	 * @returns Nothing.
 	 */
 	setActive(id: string): void {
-		if (!this.workspaces.some((w) => w.id === id)) return;
+		if (this.indexOf(id) === -1) return;
 		this.activeId = id;
 		storage.saveActiveWorkspaceId(id);
 	}
