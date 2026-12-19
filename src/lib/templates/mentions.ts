@@ -28,6 +28,17 @@ export function slugifyTitle(title: string): string {
 }
 
 /**
+ * Reads a note's `title`. Every template has a `title: string` field (see
+ * `parseTemplateDefinition`), but `note.data` is untyped JSON from storage,
+ * so a missing or legacy value reads as `''` rather than being trusted.
+ * @param note - The note to read.
+ * @returns The note's title, or `''` when it isn't a string.
+ */
+export function titleOf(note: Note): string {
+	return typeof note.data.title === 'string' ? note.data.title : '';
+}
+
+/**
  * Scans every markdown field of every note for `@mentions` and resolves
  * them against other notes' `title` field, producing read-only,
  * unpersisted {@link NoteLink}-shaped edges (`id` prefixed `mention:`).
@@ -42,10 +53,8 @@ export function deriveMentionLinks(notes: Note[], templates: Template[]): NoteLi
 
 	const noteIdBySlug = new Map<string, string>();
 	for (const note of notes) {
-		const title = note.data.title;
-		if (typeof title === 'string' && title.trim()) {
-			noteIdBySlug.set(slugifyTitle(title), note.id);
-		}
+		const slug = slugifyTitle(titleOf(note));
+		if (slug) noteIdBySlug.set(slug, note.id);
 	}
 
 	const seenPairs = new Set<string>();

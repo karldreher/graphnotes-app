@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { getContext } from 'svelte';
+	import { getContext, type Component } from 'svelte';
 	import {
 		Handle,
 		Position,
@@ -15,28 +15,72 @@
 	import { templateStore } from '$lib/state/templates.svelte';
 	import { linkStore } from '$lib/state/links.svelte';
 	import { parseTemplateDefinition } from '$lib/templates/parser';
-	import { slugifyTitle } from '$lib/templates/mentions';
+	import { slugifyTitle, titleOf } from '$lib/templates/mentions';
 	import StringField from '$lib/components/fields/StringField.svelte';
 	import NumberField from '$lib/components/fields/NumberField.svelte';
 	import BooleanField from '$lib/components/fields/BooleanField.svelte';
 	import MarkdownField from '$lib/components/fields/MarkdownField.svelte';
 	import DateField from '$lib/components/fields/DateField.svelte';
 	import LinksField from '$lib/components/fields/LinksField.svelte';
-	import type { FieldValue } from '$lib/types';
+	import type { FieldType, FieldValue } from '$lib/types';
 	import { LINKED_NOTES_CONTEXT, type LinkedNotesGetter, type NoteNodeData } from './types';
+
+	/** The props every storage-backed field component (StringField, NumberField, ...) accepts. */
+	interface FieldComponentProps {
+		/** Field label shown with the value. */
+		label: string;
+		/** Current field value. */
+		value: FieldValue;
+		/** `'view'` renders read-only content; `'edit'` renders an input. */
+		mode: 'view' | 'edit';
+		/** Tab order position for this field's input. */
+		tabindex: number;
+		/** Called with the new value on edit. */
+		onChange: (value: FieldValue) => void;
+		/** Called with the raw keydown event, for Enter-to-save. */
+		onKeydown: (event: KeyboardEvent) => void;
+	}
+
+	/** How one field type renders: its component, and the value shown when the note has none stored. */
+	interface FieldRenderer {
+		/** The field's view/edit component. */
+		component: Component<FieldComponentProps>;
+		/** Default for a missing key (a new field, or a note older than its template's latest edit). */
+		empty: FieldValue;
+	}
+
+	/**
+	 * Widens a field component's narrow `value`/`onChange` types (e.g. `string`) to
+	 * {@link FieldValue}. Safe because {@link FIELD_RENDERERS} pairs each component only with
+	 * its own field type, and `Note.data` holds that type's storage shape for that key; only the
+	 * runtime `field.type` (from a template parsed at runtime) proves which union member a key
+	 * holds, which the compiler can't see. `empty` covers a missing key.
+	 * @param component - A field component whose props match {@link FieldComponentProps} except for the `value` type.
+	 * @returns The same component, typed to accept any {@link FieldValue}.
+	 */
+	function widen(component: unknown): Component<FieldComponentProps> {
+		return component as Component<FieldComponentProps>;
+	}
+
+	/**
+	 * Renderer per field type. `date` is stored as a `number` (epoch ms; see `src/lib/date.ts`).
+	 * `links` is `null`: it's computed from link relationships, not stored, and always rendered
+	 * once at the bottom of the card regardless of where the template declares it.
+	 */
+	const FIELD_RENDERERS: Record<FieldType, FieldRenderer | null> = {
+		string: { component: widen(StringField), empty: '' },
+		number: { component: widen(NumberField), empty: 0 },
+		boolean: { component: widen(BooleanField), empty: false },
+		date: { component: widen(DateField), empty: 0 },
+		markdown: { component: widen(MarkdownField), empty: '' },
+		links: null
+	};
 
 	let { data, positionAbsoluteX, positionAbsoluteY }: NodeProps<Node<NoteNodeData>> = $props();
 
 	const note = $derived(noteStore.get(data.noteId));
 	const template = $derived(note ? templateStore.get(note.templateId) : undefined);
 	const fields = $derived(template ? parseTemplateDefinition(template.definition).fields : []);
-	/**
-	 * Every field except `links`, which is never rendered at its declared
-	 * struct position — it's always pinned to the bottom of the card (see
-	 * the fixed block after this loop below), regardless of where the
-	 * author placed it or that {@link parseTemplateDefinition} auto-appends it.
-	 */
-	const displayFields = $derived(fields.filter((field) => field.type !== 'links'));
 
 	/** Whether this note is showing editable inputs (`true`) or read-only rendered content. */
 	const editing = $derived(noteStore.editingNoteId === data.noteId);
@@ -45,7 +89,7 @@
 		noteStore.editingNoteId !== null && noteStore.editingNoteId !== data.noteId
 	);
 	/** Whether the note's title field is set to a non-blank value, gating Enter-to-save. */
-	const hasTitle = $derived(((note?.data.title as string) ?? '').trim().length > 0);
+	const hasTitle = $derived(note !== undefined && titleOf(note).trim() !== '');
 
 	/**
 	 * The board's shared linked-notes index, computed once per board by `CanvasBoard` (scoped to
@@ -58,9 +102,7 @@
 	const linkedNotes = $derived(
 		(getLinkedNotesIndex().get(data.noteId) ?? []).map((linked) => ({
 			id: linked.id,
-			// `title` is guaranteed a string on every note (parseTemplateDefinition always
-			// includes a `title: string` field), the same narrowing deriveMentionLinks relies on.
-			slug: slugifyTitle(typeof linked.data.title === 'string' ? linked.data.title : '')
+			slug: slugifyTitle(titleOf(linked))
 		}))
 	);
 
@@ -143,29 +185,17 @@
 	});
 
 	/**
-	 * Whether a handle stays visible regardless of hover. An unattached handle is
-	 * visual noise until it's actionable, so it only shows on hover (you're about to
-	 * drag from it) or while a connection is being dragged anywhere on the canvas
-	 * (you need a visible drop target). A handle that already has an edge is always
-	 * drawn, since an edge terminating at an invisible dot would look detached.
-	 * `@mention` edges count here too — they anchor to the same handles as manual links.
+	 * Builds a handle's class list. A handle stays visible without hover when it has an
+	 * edge (`@mention` edges included; an edge ending at an invisible dot looks detached)
+	 * or while any connection drag is in progress (it's a drop target). Otherwise it only
+	 * shows on hover. Hidden handles use `opacity`, never `hidden`/`display: none`:
+	 * Svelte Flow measures each handle to anchor edges and hit-test drops, so it must
+	 * stay laid out.
 	 * @param attached - Whether this specific handle has at least one edge on it.
-	 * @returns `true` when the handle should be visible without hovering the note.
-	 */
-	function isHandlePinned(attached: boolean): boolean {
-		return attached || connection.current.inProgress;
-	}
-
-	/**
-	 * Builds a handle's class list. Hidden handles use `opacity`, never `hidden` /
-	 * `display: none`: Svelte Flow measures each handle's position to anchor its edges
-	 * and to hit-test connection drops, and an unrendered handle would break both. At
-	 * `opacity-0` the handle is still laid out and still a valid drop target mid-drag,
-	 * it just isn't drawn.
-	 * @param pinned - The {@link isHandlePinned} result for this handle.
 	 * @returns The Tailwind class string to pass to the handle.
 	 */
-	function handleClass(pinned: boolean): string {
+	function handleClass(attached: boolean): string {
+		const pinned = attached || connection.current.inProgress;
 		const visibility = pinned ? '!opacity-100' : '!opacity-0 group-hover:!opacity-100';
 		return `!h-3 !w-3 !bg-slate-400 transition-opacity ${visibility}`;
 	}
@@ -234,80 +264,30 @@
 		<Handle
 			type="target"
 			position={Position.Left}
-			class={handleClass(isHandlePinned(targetConnections.current.length > 0))}
+			class={handleClass(targetConnections.current.length > 0)}
 		/>
 		<Handle
 			type="source"
 			position={Position.Right}
-			class={handleClass(isHandlePinned(sourceConnections.current.length > 0))}
+			class={handleClass(sourceConnections.current.length > 0)}
 		/>
 
 		<div class="mb-2">
-			<span class="text-[10px] font-semibold tracking-wide text-slate-400 uppercase"
-				>{template.name}</span
-			>
+			<span class="text-[10px] font-semibold tracking-wide text-slate-400 uppercase">
+				{template.name}
+			</span>
 		</div>
 
-		<!--
-			The `as string` / `as number` / `as boolean` casts below are a deliberate, narrow escape
-			hatch at the boundary between this app's dynamic, user-authored schema (a template's
-			fields, parsed from text at runtime) and TypeScript's static types: `Note.data`'s value
-			type is necessarily the union of every field type's storage shape, and only the runtime
-			match on `field.type` (never verified by the compiler) tells us which member of that union
-			a given key actually holds. This is not a "trust me, it's fine" shortcut hiding a bug — the
-			`?? ''` / `?? 0` / `?? false` right after each cast is the real safety net, supplying a
-			valid default whenever a key is missing (new field, or a field removed from an old
-			template). `date` is stored as `number` (epoch milliseconds), same storage shape as
-			`number`, formatted to a calendar date only for display — see `src/lib/date.ts`. `links`
-			is exempt from this pattern entirely: it never reads `note.data[field.name]`, since it's
-			computed from this note's link relationships rather than stored, and isn't rendered by
-			this loop at all — see `displayFields` and the fixed block below it.
-		-->
 		<div class="space-y-2">
-			{#each displayFields as field, index (field.name)}
-				{#if field.type === 'string'}
-					<StringField
+			{#each fields as field, index (field.name)}
+				{@const renderer = FIELD_RENDERERS[field.type]}
+				{#if renderer}
+					<renderer.component
 						label={field.name}
-						value={(note.data[field.name] as string) ?? ''}
+						value={note.data[field.name] ?? renderer.empty}
 						mode={editing ? 'edit' : 'view'}
 						tabindex={index + 1}
-						onChange={(v) => setField(field.name, v)}
-						onKeydown={handleFieldsKeydown}
-					/>
-				{:else if field.type === 'number'}
-					<NumberField
-						label={field.name}
-						value={(note.data[field.name] as number) ?? 0}
-						mode={editing ? 'edit' : 'view'}
-						tabindex={index + 1}
-						onChange={(v) => setField(field.name, v)}
-						onKeydown={handleFieldsKeydown}
-					/>
-				{:else if field.type === 'boolean'}
-					<BooleanField
-						label={field.name}
-						value={(note.data[field.name] as boolean) ?? false}
-						mode={editing ? 'edit' : 'view'}
-						tabindex={index + 1}
-						onChange={(v) => setField(field.name, v)}
-						onKeydown={handleFieldsKeydown}
-					/>
-				{:else if field.type === 'date'}
-					<DateField
-						label={field.name}
-						value={(note.data[field.name] as number) ?? 0}
-						mode={editing ? 'edit' : 'view'}
-						tabindex={index + 1}
-						onChange={(v) => setField(field.name, v)}
-						onKeydown={handleFieldsKeydown}
-					/>
-				{:else if field.type === 'markdown'}
-					<MarkdownField
-						label={field.name}
-						value={(note.data[field.name] as string) ?? ''}
-						mode={editing ? 'edit' : 'view'}
-						tabindex={index + 1}
-						onChange={(v) => setField(field.name, v)}
+						onChange={(v: FieldValue) => setField(field.name, v)}
 						onKeydown={handleFieldsKeydown}
 					/>
 				{/if}

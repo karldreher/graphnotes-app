@@ -27,8 +27,7 @@
 	import {
 		FIELD_TYPES,
 		FIELD_TYPE_DESCRIPTIONS,
-		parseTemplateDefinition,
-		type TemplateValidationResult
+		parseTemplateDefinition
 	} from '$lib/templates/parser';
 	import { editorThemeStore } from '$lib/state/editorTheme.svelte';
 	import type { EditorTheme, FieldType } from '$lib/types';
@@ -156,8 +155,8 @@
 	interface Props {
 		/** Initial struct definition source shown in the editor. */
 		value: string;
-		/** Called with the current text and its live validation result on every edit. */
-		onChange: (value: string, result: TemplateValidationResult) => void;
+		/** Called with the current text on every edit. Validate it with the memoized {@link parseTemplateDefinition}. */
+		onChange: (value: string) => void;
 		/** When true, the editor is non-editable (used for the pinned default template). Defaults to false. */
 		readOnly?: boolean;
 	}
@@ -471,9 +470,7 @@
 					EditorState.readOnly.of(readOnly),
 					themeCompartment.of(buildThemeExtension(editorThemeStore.theme)),
 					EditorView.updateListener.of((update) => {
-						if (!update.docChanged) return;
-						const text = update.state.doc.toString();
-						onChange(text, parseTemplateDefinition(text));
+						if (update.docChanged) onChange(update.state.doc.toString());
 					})
 				]
 			}),

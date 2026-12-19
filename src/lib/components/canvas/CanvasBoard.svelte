@@ -92,12 +92,7 @@
 	 * reference a note outside this workspace (see NoteLink's TSDoc invariant).
 	 */
 	const linkedNotesIndex = $derived(
-		buildLinkedNotesIndex({
-			notes: workspaceNotes,
-			templates: templateStore.templates,
-			manualLinks: linkStore.links,
-			mentionLinks
-		})
+		buildLinkedNotesIndex(workspaceNotes, [...linkStore.links, ...mentionLinks])
 	);
 	setContext<LinkedNotesGetter>(LINKED_NOTES_CONTEXT, () => linkedNotesIndex);
 
@@ -281,8 +276,7 @@
 			connectionState.fromHandle.type === 'source'
 				? [connectionState.fromNode.id, target.id]
 				: [target.id, connectionState.fromNode.id];
-		if (!linkStore.canConnect(sourceId, targetId)) return;
-
+		// connect() applies the same canConnect rules and returns null when they refuse.
 		const link = linkStore.connect(sourceId, targetId);
 		if (link) edges = [...edges, manualLinkToEdge(link)];
 	};
@@ -357,12 +351,6 @@
 					{template.name}
 				</button>
 			{/each}
-			{#if templateStore.templates.length === 0}
-				<p class="px-2 py-2 text-xs text-slate-400">
-					No templates yet. Create one in the <a href="/templates" class="underline">Templates</a>
-					tab.
-				</p>
-			{/if}
 		</div>
 	{/if}
 </div>
