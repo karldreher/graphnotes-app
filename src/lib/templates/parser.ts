@@ -77,117 +77,95 @@ export function parseTemplateDefinition(definition: string): TemplateValidationR
 }
 
 /**
+ * Fields every template has, mapped to the only type each may be declared as.
+ * Auto-added when the author omits them (see {@link parseTemplateDefinition}).
+ */
+const RESERVED_FIELD_TYPES = new Map<string, FieldType>([
+	['title', 'string'],
+	['links', 'links']
+]);
+
+/**
+ * Builds the result for a definition rejected as a whole, before any field is parsed.
+ * @param message - Human-readable description of the problem.
+ * @returns An invalid result with one error at line 1, column 1, and no fields.
+ */
+function rejectWhole(message: string): TemplateValidationResult {
+	return { isValid: false, errors: [{ line: 1, column: 1, message }], fields: [] };
+}
+
+/**
+ * Checks one well-formed `name: type` line against the field rules.
+ * @param name - The declared field name.
+ * @param type - The declared type token.
+ * @param seen - Names of the valid fields parsed so far.
+ * @returns A description of the problem, or `null` when the field is valid.
+ */
+function fieldError(name: string, type: string, seen: Set<string>): string | null {
+	if (seen.has(name)) return `Duplicate field name: "${name}".`;
+	const reservedType = RESERVED_FIELD_TYPES.get(name);
+	if (reservedType && type !== reservedType) {
+		return `The '${name}' field must be of type '${reservedType}'.`;
+	}
+	if (!FIELD_TYPES.includes(type as FieldType)) {
+		return `Invalid type: "${type}". Valid types are: ${FIELD_TYPES.join(', ')}.`;
+	}
+	return null;
+}
+
+/**
  * Does the actual work of {@link parseTemplateDefinition}, without memoization.
  * @param definition - Raw struct source from a {@link Template.definition}.
  * @returns The validation outcome: validity, errors, and parsed fields.
  */
 function parseUncached(definition: string): TemplateValidationResult {
+	const normalized = definition.trim();
+	if (!normalized) return rejectWhole('Definition cannot be empty.');
+	if (!normalized.startsWith('{') || !normalized.endsWith('}')) {
+		return rejectWhole('Definition must be wrapped in curly braces { }.');
+	}
+
 	const errors: TemplateValidationError[] = [];
 	const fields: TemplateField[] = [];
+	/** Names of valid fields, for duplicate detection. */
+	const seen = new Set<string>();
+	/** Every name on a well-formed line, valid or not; decides which reserved fields to auto-add. */
+	const declared = new Set<string>();
 
-	const normalized = definition.trim();
-	if (!normalized) {
-		return {
-			isValid: false,
-			errors: [{ line: 1, column: 1, message: 'Definition cannot be empty.' }],
-			fields: []
-		};
-	}
+	// Split the body untrimmed so index 0 is the rest of the `{` line: line number = index + 1.
+	normalized
+		.slice(1, -1)
+		.split('\n')
+		.forEach((rawLine, index) => {
+			const line = rawLine.trim();
+			if (!line) return;
 
-	if (!normalized.startsWith('{') || !normalized.endsWith('}')) {
-		return {
-			isValid: false,
-			errors: [{ line: 1, column: 1, message: 'Definition must be wrapped in curly braces { }.' }],
-			fields: []
-		};
-	}
-
-	const content = normalized.slice(1, -1).trim();
-	if (!content) {
-		return {
-			isValid: true,
-			errors: [],
-			fields: [
-				{ name: 'title', type: 'string' },
-				{ name: 'links', type: 'links' }
-			]
-		};
-	}
-
-	const lines = content.split('\n').map((line) => line.trim());
-	const seenNames = new Set<string>();
-	let hasTitleField = false;
-	let hasLinksField = false;
-
-	lines.forEach((line, index) => {
-		if (!line) return;
-		const lineNumber = index + 2; // +2: line 1 is the opening brace
-
-		const match = line.match(FIELD_LINE_PATTERN);
-		if (!match) {
-			errors.push({
-				line: lineNumber,
-				column: 1,
-				message:
-					'Invalid field definition. Expected format: "fieldName: type" (no semicolons or commas).'
-			});
-			return;
-		}
-
-		const [, fieldName, fieldType] = match;
-
-		if (seenNames.has(fieldName)) {
-			errors.push({
-				line: lineNumber,
-				column: 1,
-				message: `Duplicate field name: "${fieldName}".`
-			});
-			return;
-		}
-
-		if (fieldName === 'title') {
-			hasTitleField = true;
-			if (fieldType !== 'string') {
+			const match = line.match(FIELD_LINE_PATTERN);
+			if (!match) {
 				errors.push({
-					line: lineNumber,
-					column: fieldName.length + 2,
-					message: "The 'title' field must be of type 'string'."
+					line: index + 1,
+					column: 1,
+					message:
+						'Invalid field definition. Expected format: "fieldName: type" (no semicolons or commas).'
 				});
 				return;
 			}
-		}
 
-		if (fieldName === 'links') {
-			hasLinksField = true;
-			if (fieldType !== 'links') {
-				errors.push({
-					line: lineNumber,
-					column: fieldName.length + 2,
-					message: "The 'links' field must be of type 'links'."
-				});
+			const [, name, type] = match;
+			declared.add(name);
+			const message = fieldError(name, type, seen);
+			if (message) {
+				const column = seen.has(name) ? 1 : name.length + 2;
+				errors.push({ line: index + 1, column, message });
 				return;
 			}
-		}
+			seen.add(name);
+			// Safe: fieldError rejected every type outside FIELD_TYPES.
+			fields.push({ name, type: type as FieldType });
+		});
 
-		if (!FIELD_TYPES.includes(fieldType as FieldType)) {
-			errors.push({
-				line: lineNumber,
-				column: fieldName.length + 2,
-				message: `Invalid type: "${fieldType}". Valid types are: ${FIELD_TYPES.join(', ')}.`
-			});
-			return;
-		}
-
-		seenNames.add(fieldName);
-		fields.push({ name: fieldName, type: fieldType as FieldType });
-	});
-
-	if (!hasTitleField) {
-		fields.unshift({ name: 'title', type: 'string' });
-	}
-	if (!hasLinksField) {
-		fields.push({ name: 'links', type: 'links' });
-	}
+	if (!declared.has('title')) fields.unshift({ name: 'title', type: 'string' });
+	if (!declared.has('links')) fields.push({ name: 'links', type: 'links' });
 
 	return { isValid: errors.length === 0, errors, fields };
 }
